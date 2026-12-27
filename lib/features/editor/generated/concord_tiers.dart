@@ -212,6 +212,7 @@ const concordKeyTiers = <String, Map<String, ConcordTier>>{
   },
   'lazycat': {
     'enable': ConcordTier.t1,
+    'coexist': ConcordTier.t1,
     'proxy-addr': ConcordTier.t1,
     'username': ConcordTier.t1,
     'password': ConcordTier.t1,
