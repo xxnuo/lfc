@@ -63,6 +63,7 @@ void main() {
 
       const full = LazyCatPatchArg(
         enable: true,
+        coexist: true,
         proxyAddr: '127.0.0.1:18080',
         username: 'u',
         password: 'p',
@@ -72,6 +73,7 @@ void main() {
       );
       expect(full.toJson(), {
         'enable': true,
+        'coexist': true,
         'proxy-addr': '127.0.0.1:18080',
         'username': 'u',
         'password': 'p',

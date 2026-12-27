@@ -61,6 +61,10 @@ final class LazyCatL10n {
   String get refresh => _t('refresh');
   String get externalClientTitle => _t('externalClientTitle');
   String get externalClientNote => _t('externalClientNote');
+  String get coexistModeTitle => _t('coexistModeTitle');
+  String get coexistModeNote => _t('coexistModeNote');
+  String get coexistEnteredBanner => _t('coexistEnteredBanner');
+  String get coexistExitedBanner => _t('coexistExitedBanner');
 
   String get tfaActiveCodesTitle => _t('tfaActiveCodesTitle');
   String get tfaTapToCopy => _t('tfaTapToCopy');
@@ -315,6 +319,14 @@ const _catalog = <String, String>{
       'Another LazyCat client is running¦检测到其他懒猫微服客户端¦別の LazyCat クライアントが実行中です¦Запущен другой клиент LazyCat¦Un autre client LazyCat est en cours d’exécution¦Hay otro cliente de LazyCat en ejecución¦다른 LazyCat 클라이언트가 실행 중입니다',
   'externalClientNote':
       'Running multiple LazyCat clients increases power use and may cause web sessions to fail if bound to another device. Keep only one enabled.¦同时开启多个微服客户端会增加耗电，并可能导致网页登录态绑定到其他设备而加载异常，建议仅保留一个开启。¦複数の LazyCat クライアントを同時に有効にすると消費電力が増え、別デバイスに紐づいた Web セッションが読み込み失敗する場合があります。1 つだけ有効にすることをおすすめします。¦Одновременная работа нескольких клиентов LazyCat увеличивает расход заряда и может вызывать ошибки загрузки веб-сессий, привязанных к другому устройству. Рекомендуется оставить включённым только один.¦Exécuter plusieurs clients LazyCat augmente la consommation et peut bloquer les sessions web liées à un autre appareil. N’en laissez qu’un seul activé.¦Ejecutar varios clientes de LazyCat aumenta el consumo y puede hacer que las sesiones web fallen si están vinculadas a otro dispositivo. Mantén solo uno activado.¦여러 LazyCat 클라이언트를 동시에 켜면 배터리 소모가 늘고 다른 기기에 연결된 웹 세션이 로드되지 않을 수 있습니다. 하나만 켜 두는 것을 권장합니다.',
+  'coexistModeTitle':
+      'Coexisting with official LazyCat client¦已与官方懒猫客户端共存¦公式 LazyCat クライアントと共存中¦Совместная работа с официальным клиентом LazyCat¦Cohabitation avec le client officiel LazyCat¦Coexistiendo con el cliente oficial de LazyCat¦공식 LazyCat 클라이언트와 공존 중',
+  'coexistModeNote':
+      'System virtual network routes stay with the official client; built-in LFC device inbound and proxy dialing remain active.¦系统虚拟网段路由交由官方客户端接管，内置设备入站与代理节点通道继续正常运行。¦仮想ネットワークのシステム経路は公式クライアントに委譲し、内蔵デバイスの着信とプロキシ接続は引き続き動作します。¦Системные маршруты виртуальной сети остаются за официальным клиентом; встроенный входящий доступ и прокси-соединения продолжают работать.¦Les routes système du réseau virtuel restent au client officiel ; l’accès entrant et le relais proxy intégrés restent actifs.¦Las rutas del sistema de red virtual se mantienen en el cliente oficial; el acceso entrante y el marcado proxy integrados siguen activos.¦시스템 가상 네트워크 경로는 공식 클라이언트에 양보하며, 내장 기기 인바운드 및 프록시 연결은 계속 동작합니다.',
+  'coexistEnteredBanner':
+      'Official LazyCat client detected — switched to coexistence mode¦检测到官方懒猫客户端，已自动切换为共存模式¦公式 LazyCat クライアントを検出しました。共存モードに切り替えました¦Обнаружен официальный клиент LazyCat — включён режим совместной работы¦Client officiel LazyCat détecté — passage en mode cohabitation¦Cliente oficial de LazyCat detectado: cambiado a modo coexistencia¦공식 LazyCat 클라이언트가 감지되어 공존 모드로 전환했습니다',
+  'coexistExitedBanner':
+      'Official LazyCat client closed — virtual network routes restored to LFC¦官方懒猫客户端已退出，已自动恢复接管虚拟网段路由¦公式 LazyCat クライアントが終了しました。仮想ネットワーク経路を再取得しました¦Официальный клиент LazyCat закрыт — маршруты виртуальной сети возвращены LFC¦Client officiel LazyCat fermé — routes réseau virtuel reprises par LFC¦Cliente oficial de LazyCat cerrado: rutas de red virtual restauradas a LFC¦공식 LazyCat 클라이언트가 종료되어 가상 네트워크 경로를 복구했습니다',
   'tfaActiveCodesTitle':
       'New device security codes¦新设备登录安全码¦新しいデバイスのセキュリティコード¦Коды входа для новых устройств¦Codes de sécurité pour nouvel appareil¦Códigos de seguridad para nuevo dispositivo¦새 기기 로그인 보안 코드',
   'tfaTapToCopy':

@@ -532,6 +532,27 @@ void main() {
     expect(find.text(lc.externalClientNote), findsOneWidget);
   });
 
+  testWidgets(
+    'shows coexistence notice on desktop when enabled with official virtual interface',
+    (tester) async {
+      final bridge = _TestLazyCatBridge();
+      final (:container, manager: _) = await pumpView(
+        tester,
+        bridge: bridge,
+        view: const LazyCatView(isAndroid: false),
+      );
+      container
+          .read(lazyCatExternalClientProvider.notifier)
+          .setSource(LazyCatExternalClientSource.virtualInterface);
+      await tester.tap(find.byType(Switch).first);
+      await tester.pumpAndSettle();
+      final lc = LazyCatL10n.of(tester.element(find.byType(LazyCatView)));
+
+      expect(find.text(lc.coexistModeTitle), findsOneWidget);
+      expect(find.text(lc.coexistModeNote), findsOneWidget);
+    },
+  );
+
   testWidgets('toggles inbound forward on desktop and hides it on Android', (
     tester,
   ) async {

@@ -53,7 +53,7 @@ final class LazyCatExternalDetector {
       if (await _safeRun(_probeAndroidVpn)) {
         return LazyCatExternalClientSource.androidVpn;
       }
-    } else if (await _hasVirtualInterface()) {
+    } else if (await hasVirtualInterface()) {
       return LazyCatExternalClientSource.virtualInterface;
     }
     if (!_isOwnProxyPort(ownProxyAddr) &&
@@ -63,7 +63,7 @@ final class LazyCatExternalDetector {
     return LazyCatExternalClientSource.none;
   }
 
-  Future<bool> _hasVirtualInterface() async {
+  Future<bool> hasVirtualInterface() async {
     try {
       final interfaces = await _listInterfaces();
       for (final iface in interfaces) {

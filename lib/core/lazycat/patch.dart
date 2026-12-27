@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 @immutable
 final class LazyCatPatchArg {
   final bool? enable;
+  final bool? coexist;
   final String? proxyAddr;
   final String? username;
   final String? password;
@@ -14,6 +15,7 @@ final class LazyCatPatchArg {
 
   const LazyCatPatchArg({
     this.enable,
+    this.coexist,
     this.proxyAddr,
     this.username,
     this.password,
@@ -24,6 +26,7 @@ final class LazyCatPatchArg {
 
   Map<String, Object?> toJson() => {
     'enable': ?enable,
+    'coexist': ?coexist,
     'proxy-addr': ?proxyAddr,
     'username': ?username,
     'password': ?password,

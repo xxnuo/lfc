@@ -110,6 +110,114 @@ abstract class _$LazyCatRuntime extends $Notifier<LazyCatRuntimeSnapshot> {
   }
 }
 
+@ProviderFor(lazyCatExternalDetector)
+final lazyCatExternalDetectorProvider = LazyCatExternalDetectorProvider._();
+
+final class LazyCatExternalDetectorProvider
+    extends
+        $FunctionalProvider<
+          LazyCatExternalDetector,
+          LazyCatExternalDetector,
+          LazyCatExternalDetector
+        >
+    with $Provider<LazyCatExternalDetector> {
+  LazyCatExternalDetectorProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'lazyCatExternalDetectorProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$lazyCatExternalDetectorHash();
+
+  @$internal
+  @override
+  $ProviderElement<LazyCatExternalDetector> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  LazyCatExternalDetector create(Ref ref) {
+    return lazyCatExternalDetector(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(LazyCatExternalDetector value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<LazyCatExternalDetector>(value),
+    );
+  }
+}
+
+String _$lazyCatExternalDetectorHash() =>
+    r'b314d2e70f1d9d249cac1feeefa59177a7b2a328';
+
+@ProviderFor(LazyCatExternalClient)
+final lazyCatExternalClientProvider = LazyCatExternalClientProvider._();
+
+final class LazyCatExternalClientProvider
+    extends
+        $NotifierProvider<LazyCatExternalClient, LazyCatExternalClientSource> {
+  LazyCatExternalClientProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'lazyCatExternalClientProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$lazyCatExternalClientHash();
+
+  @$internal
+  @override
+  LazyCatExternalClient create() => LazyCatExternalClient();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(LazyCatExternalClientSource value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<LazyCatExternalClientSource>(value),
+    );
+  }
+}
+
+String _$lazyCatExternalClientHash() =>
+    r'a7bb28551ffa1284d39f050bffd0ccdd5d03cb44';
+
+abstract class _$LazyCatExternalClient
+    extends $Notifier<LazyCatExternalClientSource> {
+  LazyCatExternalClientSource build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref =
+        this.ref
+            as $Ref<LazyCatExternalClientSource, LazyCatExternalClientSource>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<
+                LazyCatExternalClientSource,
+                LazyCatExternalClientSource
+              >,
+              LazyCatExternalClientSource,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
 @ProviderFor(lazyCatPatchArg)
 final lazyCatPatchArgProvider = LazyCatPatchArgProvider._();
 
@@ -150,7 +258,7 @@ final class LazyCatPatchArgProvider
   }
 }
 
-String _$lazyCatPatchArgHash() => r'aaca641543e15c092cec9e6b975b5507b9022756';
+String _$lazyCatPatchArgHash() => r'5820bbe996d353f7fbc2c2332b6415c9641d5a40';
 
 @ProviderFor(LazyCatUpdateStates)
 final lazyCatUpdateStatesProvider = LazyCatUpdateStatesProvider._();

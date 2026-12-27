@@ -42,6 +42,51 @@ class LazyCatRuntime extends _$LazyCatRuntime {
   }
 }
 
+@Riverpod(keepAlive: true)
+LazyCatExternalDetector lazyCatExternalDetector(Ref ref) =>
+    const LazyCatExternalDetector();
+
+@Riverpod(keepAlive: true)
+class LazyCatExternalClient extends _$LazyCatExternalClient {
+  @override
+  LazyCatExternalClientSource build() => LazyCatExternalClientSource.none;
+
+  void setSource(LazyCatExternalClientSource source) {
+    if (state != source) {
+      state = source;
+    }
+  }
+
+  Future<LazyCatExternalClientSource> probe({
+    bool? isAndroid,
+    bool virtualInterfaceOnly = false,
+  }) async {
+    final detector = ref.read(lazyCatExternalDetectorProvider);
+    final android = isAndroid ?? system.isAndroid;
+    final LazyCatExternalClientSource next;
+    if (virtualInterfaceOnly && !android) {
+      final hasIface = await detector.hasVirtualInterface();
+      if (hasIface) {
+        next = LazyCatExternalClientSource.virtualInterface;
+      } else if (state == LazyCatExternalClientSource.virtualInterface) {
+        next = LazyCatExternalClientSource.none;
+      } else {
+        next = state;
+      }
+    } else {
+      final ownProxyAddr = ref.read(lazyCatRuntimeProvider).state?.proxyAddr;
+      next = await detector.detect(
+        isAndroid: android,
+        ownProxyAddr: ownProxyAddr,
+      );
+    }
+    if (ref.mounted && state != next) {
+      state = next;
+    }
+    return next;
+  }
+}
+
 @riverpod
 LazyCatPatchArg lazyCatPatchArg(Ref ref) {
   final setting = ref.watch(lazyCatSettingProvider);
@@ -54,6 +99,10 @@ LazyCatPatchArg lazyCatPatchArg(Ref ref) {
   if (snapshot.phase != LazyCatRuntimePhase.running || proxyAddr.isEmpty) {
     return const LazyCatPatchArg(enable: false);
   }
+  final externalClient = ref.watch(lazyCatExternalClientProvider);
+  final coexist =
+      system.isDesktop &&
+      externalClient == LazyCatExternalClientSource.virtualInterface;
   final domains = collectLazyCatDomains(
     snapshot.boxes,
     extraDomains: [...snapshot.domains, ...setting.customDomains],
@@ -67,6 +116,7 @@ LazyCatPatchArg lazyCatPatchArg(Ref ref) {
       : '';
   return LazyCatPatchArg(
     enable: true,
+    coexist: coexist,
     proxyAddr: proxyAddr,
     username: bridgeState!.proxyUser,
     password: bridgeState.proxyPass,

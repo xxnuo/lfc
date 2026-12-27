@@ -23,9 +23,14 @@ class LazyCatLifecycleBridge extends ConsumerStatefulWidget {
 
 class _LazyCatLifecycleBridgeState
     extends ConsumerState<LazyCatLifecycleBridge> {
+  static const _externalClientPollInterval = Duration(seconds: 5);
+
   StreamSubscription<LazyCatIncomingTfaPrompt>? _tfaSub;
   StreamSubscription<LazyCatNotificationEvent>? _notifySub;
   ProviderSubscription<List<LazyCatBoxInfo>>? _boxesSub;
+  Timer? _externalClientTimer;
+  var _probingExternalClient = false;
+  var _hasExternalClientBaseline = false;
   final Set<String> _checkingUpdateBoxIds = <String>{};
 
   @override
@@ -36,6 +41,9 @@ class _LazyCatLifecycleBridgeState
         unawaited(
           ref.read(lazyCatActionProvider.notifier).dispatchNetworkChanged(),
         );
+        if (system.isDesktop && ref.read(lazyCatSettingProvider).enable) {
+          unawaited(_probeExternalClient());
+        }
       }
     });
     ref.listenManual(coreStatusProvider, (prev, next) {
@@ -75,6 +83,9 @@ class _LazyCatLifecycleBridgeState
         unawaited(
           ref.read(lazyCatActionProvider.notifier).dispatchNetworkChanged(),
         );
+        if (system.isDesktop && ref.read(lazyCatSettingProvider).enable) {
+          unawaited(_probeExternalClient());
+        }
       }
     });
   }
@@ -91,15 +102,58 @@ class _LazyCatLifecycleBridgeState
       _onBoxesChanged,
       fireImmediately: true,
     );
+    if (system.isDesktop) {
+      _hasExternalClientBaseline = false;
+      unawaited(_probeExternalClient());
+      _externalClientTimer = Timer.periodic(
+        _externalClientPollInterval,
+        (_) => unawaited(_probeExternalClient()),
+      );
+    }
   }
 
   void _detachRuntimeListeners() {
     unawaited(_tfaSub?.cancel());
     unawaited(_notifySub?.cancel());
     _boxesSub?.close();
+    _externalClientTimer?.cancel();
     _tfaSub = null;
     _notifySub = null;
     _boxesSub = null;
+    _externalClientTimer = null;
+    _hasExternalClientBaseline = false;
+  }
+
+  Future<void> _probeExternalClient() async {
+    if (!mounted || _probingExternalClient) {
+      return;
+    }
+    _probingExternalClient = true;
+    try {
+      final wasCoexisting =
+          ref.read(lazyCatExternalClientProvider) ==
+          LazyCatExternalClientSource.virtualInterface;
+      final next = await ref
+          .read(lazyCatExternalClientProvider.notifier)
+          .probe(virtualInterfaceOnly: true);
+      if (!mounted) {
+        return;
+      }
+      final isCoexisting = next == LazyCatExternalClientSource.virtualInterface;
+      if (_hasExternalClientBaseline && wasCoexisting != isCoexisting) {
+        final context = globalState.navigatorKey.currentContext;
+        if (context != null && context.mounted) {
+          final lc = LazyCatL10n.of(context);
+          dialogs.showBanner(
+            isCoexisting ? lc.coexistEnteredBanner : lc.coexistExitedBanner,
+          );
+        }
+      }
+      _hasExternalClientBaseline = true;
+    } catch (_) {
+    } finally {
+      _probingExternalClient = false;
+    }
   }
 
   void _onTfaPrompt(LazyCatIncomingTfaPrompt prompt) {

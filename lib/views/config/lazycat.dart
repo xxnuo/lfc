@@ -51,9 +51,19 @@ class _LazyCatViewState extends ConsumerState<LazyCatView> {
   }
 
   Future<void> _probeExternalClient() async {
+    final android = widget.isAndroid ?? system.isAndroid;
+    if (widget.externalDetector == null) {
+      final detected = await ref
+          .read(lazyCatExternalClientProvider.notifier)
+          .probe(isAndroid: android);
+      if (mounted && detected != _externalClient) {
+        setState(() => _externalClient = detected);
+      }
+      return;
+    }
     final ownProxyAddr = ref.read(lazyCatRuntimeProvider).state?.proxyAddr;
     final detected = await _detector.detect(
-      isAndroid: widget.isAndroid ?? system.isAndroid,
+      isAndroid: android,
       ownProxyAddr: ownProxyAddr,
     );
     if (mounted && detected != _externalClient) {
@@ -104,6 +114,9 @@ class _LazyCatViewState extends ConsumerState<LazyCatView> {
   Widget build(BuildContext context) {
     final lc = LazyCatL10n.of(context);
     final snapshot = ref.watch(lazyCatRuntimeProvider);
+    final watchedExternal = widget.externalDetector == null
+        ? ref.watch(lazyCatExternalClientProvider)
+        : _externalClient;
     final isRunning = snapshot.phase == LazyCatRuntimePhase.running;
     return Scaffold(
       title: lc.settings,
@@ -127,7 +140,7 @@ class _LazyCatViewState extends ConsumerState<LazyCatView> {
         children: [
           _StatusSection(
             isAndroid: widget.isAndroid,
-            externalClient: _externalClient,
+            externalClient: watchedExternal,
             onToggleComplete: _probeExternalClient,
           ),
           if (isRunning && snapshot.activeTfaPrompts.isNotEmpty)
@@ -264,18 +277,13 @@ class _StatusSection extends ConsumerWidget {
             },
           ),
         if (externalClient != LazyCatExternalClientSource.none)
-          ListItem(
-            leading: GlyphIcon(
-              AppGlyphs.info,
-              color: context.colorScheme.warning,
-            ),
-            title: Text(
-              lc.externalClientTitle,
-              style: AppTextStyle.body
-                  .of(context)
-                  .copyWith(color: context.colorScheme.warning),
-            ),
-            subtitle: Text(lc.externalClientNote),
+          _externalClientItem(
+            context,
+            lc: lc,
+            coexisting:
+                !android &&
+                enabled &&
+                externalClient == LazyCatExternalClientSource.virtualInterface,
           ),
         ListItem(
           title: Text(l.status),
@@ -303,6 +311,24 @@ class _StatusSection extends ConsumerWidget {
         if (snapshot.phase == LazyCatRuntimePhase.running && peerId.isNotEmpty)
           _copyRow(lc.peerId, peerId, context),
       ],
+    );
+  }
+
+  Widget _externalClientItem(
+    BuildContext context, {
+    required LazyCatL10n lc,
+    required bool coexisting,
+  }) {
+    final tone = coexisting
+        ? context.colorScheme.primary
+        : context.colorScheme.warning;
+    return ListItem(
+      leading: GlyphIcon(AppGlyphs.info, color: tone),
+      title: Text(
+        coexisting ? lc.coexistModeTitle : lc.externalClientTitle,
+        style: AppTextStyle.body.of(context).copyWith(color: tone),
+      ),
+      subtitle: Text(coexisting ? lc.coexistModeNote : lc.externalClientNote),
     );
   }
 }
