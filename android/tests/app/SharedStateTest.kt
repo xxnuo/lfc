@@ -91,7 +91,7 @@ class SharedStateTest {
     fun `the constructed default keeps every fallback Flutter relies on`() {
         val defaults = SharedState()
 
-        assertEquals("lfc", defaults.currentProfileName)
+        assertEquals("LFC", defaults.currentProfileName)
         assertEquals("Stop", defaults.stopText)
         assertEquals(false, defaults.onlyStatisticsProxy)
         assertEquals(true, defaults.showStopAction)
@@ -107,7 +107,7 @@ class SharedStateTest {
 
         assertNotNull(state)
         assertEquals("Starting VPN...", state.startTip)
-        assertEquals("lfc", state.currentProfileName)
+        assertEquals("LFC", state.currentProfileName)
         assertNull(state.vpnOptions)
     }
 

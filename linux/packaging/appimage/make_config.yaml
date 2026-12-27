@@ -1,4 +1,4 @@
-display_name: lfc
+display_name: LFC
 
 icon: ./assets/images/icon.png
 
@@ -14,7 +14,7 @@ keywords:
   - Concord
   - Proxy
 
-generic_name: lfc
+generic_name: LFC
 
 categories:
   - Network

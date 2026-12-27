@@ -10,7 +10,7 @@ cask "lfc" do
     url "https://github.com/concord-net/FlClash/releases/download/v#{version}/lfc-#{version}-macos-#{arch}.dmg"
   end
 
-  name "lfc"
+  name "LFC"
   desc "Multi-platform proxy client based on the Concord core"
   homepage "https://github.com/concord-net/FlClash"
 

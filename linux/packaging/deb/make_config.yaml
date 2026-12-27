@@ -1,4 +1,4 @@
-display_name: lfc
+display_name: LFC
 package_name: lfc
 maintainer:
   name: chen08209
@@ -34,7 +34,7 @@ keywords:
   - Concord
   - Proxy
 
-generic_name: lfc
+generic_name: LFC
 
 categories:
   - Network

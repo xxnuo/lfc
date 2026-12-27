@@ -13,7 +13,7 @@ import 'system.dart';
 
 /// The Helper accepts a Core socket only under a directory of this name.
 const appName = 'lfc';
-const appDisplayName = 'lfc';
+const appDisplayName = 'LFC';
 const subscriptionUserAgentName = 'FlClash';
 const appApplicationId = 'com.lfc';
 const androidApplicationId = 'com.lfc';

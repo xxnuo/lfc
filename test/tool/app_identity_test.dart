@@ -13,17 +13,13 @@ void main() {
     'the app keeps its brand identity and subscription UA compatibility',
     () {
       expect(appName, 'lfc');
-      expect(appDisplayName, 'lfc');
+      expect(appDisplayName, 'LFC');
       expect(subscriptionUserAgentName, 'FlClash');
       expect(appApplicationId, 'com.lfc');
       expect(androidApplicationId, 'com.lfc');
       expect(packageName, 'com.follow.clash');
       final installer = _yaml('windows/packaging/exe/make_config.yaml');
-      expect(
-        installer['display_name'],
-        appName,
-        reason: 'the installer repoints the autostart Run value by this name',
-      );
+      expect(installer['display_name'], appDisplayName);
     },
   );
 
@@ -74,15 +70,18 @@ void main() {
 
     final installer = _yaml('windows/packaging/exe/make_config.yaml');
     expect(installer['app_name'], appName);
-    expect(installer['display_name'], appName);
+    expect(installer['display_name'], appDisplayName);
     expect(installer['executable_name'], '$binary.exe');
     expect(installer['app_id'], 'E7C4B912-3D5A-4F86-9A21-6C8E4B7F1D3A');
     expect(installer['publisher'], 'xxnuo');
     expect(installer['publisher_url'], 'https://github.com/$repository');
     expect(installer['install_dir_name'], isNull);
+    final iss = _read('windows/packaging/exe/inno_setup.iss');
+    expect(iss, contains('{userappdata}\\$appApplicationId\\$appName'));
     expect(
-      _read('windows/packaging/exe/inno_setup.iss'),
-      contains('{userappdata}\\$appApplicationId\\$appName'),
+      iss,
+      contains("CurrentVersion\\Run', '{{APP_NAME}}'"),
+      reason: 'the installer repoints the autostart Run value by appName',
     );
   });
 

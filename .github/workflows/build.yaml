@@ -643,9 +643,9 @@ jobs:
         run: |
           if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
             {
-              echo "## lfc $TAG"
+              echo "## LFC $TAG"
               echo ""
-              echo "Custom lfc build with integrated LazyCat (lzc-bridge) support."
+              echo "Custom LFC build with integrated LazyCat (lzc-bridge) support."
               echo ""
             } > release.md
           else
