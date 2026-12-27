@@ -27,12 +27,18 @@ Future<void> _writeRelease(String directory) async {
   final entries = <ManifestEntry>[];
   for (final row in rows.cast<YamlMap>()) {
     final os = ReleaseOs.values.byName(row['platform'] as String);
+    final rowArch = row['arch'] as String?;
+    final androidArches = os == ReleaseOs.android && rowArch != null
+        ? [ReleaseArch.values.byName(rowArch)]
+        : const [ReleaseArch.arm64, ReleaseArch.armv7, ReleaseArch.amd64];
     final context = PackageContext(
       root: Directory.current.path,
       os: os,
       arch: os == ReleaseOs.android
-          ? ReleaseArch.universal
-          : ReleaseArch.values.byName(row['arch'] as String),
+          ? (rowArch != null
+                ? ReleaseArch.values.byName(rowArch)
+                : ReleaseArch.universal)
+          : ReleaseArch.values.byName(rowArch!),
       version: _version,
       channel: 'stable',
       commit: 'c' * 40,
@@ -44,11 +50,7 @@ Future<void> _writeRelease(String directory) async {
       final plan = package.planTarget(
         context,
         target,
-        androidArches: const [
-          ReleaseArch.arm64,
-          ReleaseArch.armv7,
-          ReleaseArch.amd64,
-        ],
+        androidArches: androidArches,
       );
       for (final artifact in plan.artifacts) {
         File(

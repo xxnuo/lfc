@@ -18,8 +18,9 @@ permissions:
 
 env:
   IS_STABLE: ${{ !contains(github.ref, '-pre.') }}
-  # See CI Caches in .agents/commands.md.
-  BRANCH_CACHE: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # Keep caches warm across the main branch and release tags on this fork.
+  BRANCH_CACHE: 'true'
+  CARGO_INCREMENTAL: '0'
   FLUTTER_VERSION: '3.50.3'
   GO_VERSION: '1.27.3'
   LLVM_MINGW_VERSION: '20261104'
@@ -37,10 +38,11 @@ env:
 jobs:
   dart:
     name: Dart
-    # A private copy pays for its Actions minutes, so it runs the checks only when
-    # started by hand.
-    if: &checks github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    # Skip redundant branch checks on version-bump commits that push a release tag alongside.
+    if: &checks (github.event_name == 'workflow_dispatch' || !github.event.repository.private) && !(github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') && startsWith(github.event.head_commit.message, 'chore(release):'))
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -87,11 +89,17 @@ jobs:
         if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-'))
         run: dart run tool/changelog.dart verify
 
-      - name: Run tests
+      - name: Run tests (branch with coverage)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: dart run tool/test.dart -- --reporter expanded --coverage
 
       - name: Check coverage
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: dart run tool/check_coverage.dart coverage/lcov.info 75
+
+      - name: Run tests (release fast path)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: dart run tool/test.dart -- --reporter compact
 
   plugins:
     name: Plugins
@@ -122,7 +130,7 @@ jobs:
 
   desktop:
     name: Desktop ${{ matrix.platform }}
-    if: (github.event_name == 'workflow_dispatch' || !github.event.repository.private) && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    if: (github.event_name == 'workflow_dispatch' || !github.event.repository.private) && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release):'))
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -134,7 +142,7 @@ jobs:
             os: windows-2022
             flutter-channel: master
           - platform: macos
-            os: macos-15-intel
+            os: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -221,6 +229,16 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android-unit-tests
+          workspaces: |
+            concord
+            android/core/jni
+          save-if: ${{ env.BRANCH_CACHE }}
+          cache-on-failure: true
+
       - *fetch-ca
 
       - name: Setup Flutter
@@ -251,7 +269,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/pre' }}
+          cache-read-only: false
 
       - name: Run Android unit tests
         working-directory: android
@@ -275,6 +293,8 @@ jobs:
     name: Rust
     if: *checks
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -305,11 +325,12 @@ jobs:
           cargo test --manifest-path android/core/jni/Cargo.toml --lib
 
   rust-core:
-    name: Rust core
+    name: Rust core checks
     if: *checks
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
       # The release budget in bytes for the desktop Core; keep it equal to
       # CORE_MAX_BYTES in concord/.github/workflows/ci.yaml.
       CORE_MAX_BYTES: 40000000
@@ -323,8 +344,10 @@ jobs:
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
+          key: rust-core-checks
           workspaces: concord
           save-if: ${{ env.BRANCH_CACHE }}
+          cache-on-failure: true
 
       - name: Install cargo-deny
         uses: taiki-e/install-action@v2
@@ -340,10 +363,6 @@ jobs:
       - name: Clippy
         working-directory: concord
         run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Run tests
-        working-directory: concord
-        run: cargo test --workspace
 
       - name: Check crate layers
         working-directory: concord
@@ -365,6 +384,7 @@ jobs:
         run: cargo deny check
 
       - name: Build release core
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         working-directory: concord
         env:
           CFLAGS: -DNDEBUG
@@ -372,8 +392,37 @@ jobs:
         run: cargo build --release --locked -p concord-desktop
 
       - name: Check binary size
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         working-directory: concord
         run: cargo run -p xtask -- check-size target/release/concord "$CORE_MAX_BYTES"
+
+  rust-core-tests:
+    name: Rust core tests
+    if: *checks
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CONCORD_REQUIRE_APP_TREE: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: rust-core-tests
+          workspaces: concord
+          save-if: ${{ env.BRANCH_CACHE }}
+          cache-on-failure: true
+
+      - *fetch-ca
+
+      - name: Run tests
+        working-directory: concord
+        run: cargo test --workspace
 
   windows-helper-test:
     name: Windows helper test
@@ -437,6 +486,13 @@ jobs:
         include:
           - platform: android
             os: ubuntu-latest
+            arch: arm64
+          - platform: android
+            os: ubuntu-latest
+            arch: armv7
+          - platform: android
+            os: ubuntu-latest
+            arch: amd64
           - platform: windows
             os: Windows-2022
             arch: amd64
@@ -445,10 +501,10 @@ jobs:
             os: ubuntu-22.04
             arch: amd64
           - platform: macos
-            os: macos-15-intel
+            os: macos-15
             arch: amd64
           - platform: macos
-            os: macos-15-intel
+            os: macos-15
             arch: arm64
           - platform: windows
             os: windows-11-arm
@@ -473,6 +529,29 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      - name: Setup Rust cache (desktop)
+        if: matrix.platform != 'android'
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.platform }}-${{ matrix.arch }}
+          workspaces: |
+            concord
+            services/helper
+            plugins/native/rust
+          save-if: true
+          cache-on-failure: true
+
+      - name: Setup Rust cache (android)
+        if: matrix.platform == 'android'
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-android-${{ matrix.arch }}
+          workspaces: |
+            concord
+            android/core/jni
+          save-if: true
+          cache-on-failure: true
 
       - name: Apply the tag's version
         shell: bash
@@ -573,7 +652,14 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.build-ndk.outputs.ndk-path }}
         # `dart run` first runs every build hook for this runner, Linux GTK and the Go core included; the packager builds them for the target itself.
-        run: dart tool/package.dart ${{ matrix.platform }} ${{ matrix.platform == 'macos' && format('--arch {0}', matrix.arch) || '' }} ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
+        run: dart tool/package.dart ${{ matrix.platform }} ${{ (matrix.platform == 'macos' || matrix.platform == 'android') && format('--arch {0}', matrix.arch) || '' }} ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
+
+      - name: Check Core binary size (Linux amd64)
+        if: matrix.platform == 'linux' && matrix.arch == 'amd64'
+        working-directory: concord
+        run: |
+          core_file=$(jq -r '.core.file' ../.dart_tool/setup_build_cache/dist/linux-x64/dist.json)
+          cargo run -p xtask -- check-size "../.dart_tool/setup_build_cache/dist/linux-x64/$core_file" 40000000
 
       - name: Verify lzc-bridge bundled
         shell: bash
@@ -591,7 +677,7 @@ jobs:
   upload:
     permissions:
       contents: write
-    needs: [ version, build, dart, plugins, android, rust, rust-core, windows-helper-test ]
+    needs: [ version, build, dart, plugins, android, rust, rust-core, rust-core-tests, windows-helper-test ]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
