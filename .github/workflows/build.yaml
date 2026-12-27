@@ -30,6 +30,9 @@ env:
   CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
   LZC_BRIDGE_REPO: xxnuo/lzc-bridge-releases
   LZC_BRIDGE_RELEASE_TAG: lzc-bridge-b203fb8
+  LFC_KEYS_REPO: xxnuo/lfc-keys
+  HOMEBREW_TAP_REPO: git@github.com:xxnuo/homebrew-tap.git
+  AUR_REPO: ssh://aur@aur.archlinux.org/lfc.git
 
 jobs:
   dart:
@@ -482,22 +485,13 @@ jobs:
       - name: Setup Android Signing
         if: startsWith(matrix.platform,'android')
         env:
+          LFC_KEYS_REPO: ${{ env.LFC_KEYS_REPO }}
+          LFC_KEYS_DEPLOY_KEY: ${{ secrets.LFC_KEYS_DEPLOY_KEY }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE }}
           SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SIGNING_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_STORE_PASSWORD" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/keystore.jks
-            chmod 600 android/app/keystore.jks
-            {
-              printf 'keyAlias=%s\n' "$SIGNING_KEY_ALIAS"
-              printf 'storePassword=%s\n' "$SIGNING_STORE_PASSWORD"
-              printf 'keyPassword=%s\n' "$SIGNING_KEY_PASSWORD"
-            } >> android/local.properties
-          else
-            echo "Android release signing secrets not set; using debug signing."
-          fi
+        run: bash tool/ci/setup_android_signing.sh
 
       - name: Setup Gradle
         if: startsWith(matrix.platform,'android')
@@ -676,6 +670,47 @@ jobs:
           body_path: './release.md'
           prerelease: ${{ env.IS_STABLE != 'true' }}
           make_latest: ${{ env.IS_STABLE == 'true' }}
+
+      - name: Update Homebrew tap (xxnuo/homebrew-tap)
+        if: ${{ github.repository == 'xxnuo/lfc' && env.IS_STABLE == 'true' }}
+        env:
+          TAG: ${{ github.ref_name }}
+          LFC_KEYS_REPO: ${{ env.LFC_KEYS_REPO }}
+          LFC_KEYS_DEPLOY_KEY: ${{ secrets.LFC_KEYS_DEPLOY_KEY }}
+          TAP_REPO: ${{ env.HOMEBREW_TAP_REPO }}
+        run: |
+          if [ -z "$LFC_KEYS_DEPLOY_KEY" ]; then
+            echo "LFC_KEYS_DEPLOY_KEY not set; skipping Homebrew tap update."
+            exit 0
+          fi
+          work_dir=$(mktemp -d)
+          trap 'rm -rf "$work_dir"' EXIT
+          printf '%s\n' "$LFC_KEYS_DEPLOY_KEY" > "$work_dir/read.key"
+          chmod 600 "$work_dir/read.key"
+          GIT_SSH_COMMAND="ssh -i $work_dir/read.key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git clone --depth 1 "git@github.com:${LFC_KEYS_REPO}.git" "$work_dir/keys"
+          SSH_KEY_PATH="$work_dir/keys/homebrew-tap-deploy.key" bash tool/ci/update_homebrew_cask.sh
+
+      - name: Update AUR package (lfc)
+        if: ${{ github.repository == 'xxnuo/lfc' && env.IS_STABLE == 'true' }}
+        continue-on-error: true
+        env:
+          TAG: ${{ github.ref_name }}
+          LFC_KEYS_REPO: ${{ env.LFC_KEYS_REPO }}
+          LFC_KEYS_DEPLOY_KEY: ${{ secrets.LFC_KEYS_DEPLOY_KEY }}
+          AUR_REPO: ${{ env.AUR_REPO }}
+        run: |
+          if [ -z "$LFC_KEYS_DEPLOY_KEY" ]; then
+            echo "LFC_KEYS_DEPLOY_KEY not set; skipping AUR update."
+            exit 0
+          fi
+          work_dir=$(mktemp -d)
+          trap 'rm -rf "$work_dir"' EXIT
+          printf '%s\n' "$LFC_KEYS_DEPLOY_KEY" > "$work_dir/read.key"
+          chmod 600 "$work_dir/read.key"
+          GIT_SSH_COMMAND="ssh -i $work_dir/read.key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git clone --depth 1 "git@github.com:${LFC_KEYS_REPO}.git" "$work_dir/keys"
+          SSH_KEY_PATH="$work_dir/keys/aur-deploy.key" bash tool/ci/update_aur.sh
 
       - name: Create Homebrew Cask Source Dir
         if: ${{ github.repository == 'concord-net/FlClash' && env.IS_STABLE == 'true' }}
