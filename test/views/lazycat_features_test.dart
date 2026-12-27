@@ -539,30 +539,33 @@ void main() {
 
     await openTfa();
     final lc = LazyCatL10n.of(tester.element(find.byType(LazyCatTfaSheet)));
-
+    expect(
+      tester.getRect(find.text(lc.tfaHint)).bottom,
+      lessThan(tester.getRect(find.byType(FilledButton).last).top),
+    );
     await tester.enterText(find.byType(TextFormField).first, '000000');
     await tester.tap(find.text(lc.verifyAndLogin));
     await tester.pumpAndSettle();
     expect(codeAttempts, 1);
     expect(find.text(lc.failedLoginTfaFailed), findsOneWidget);
-
     await tester.enterText(find.byType(TextFormField).first, '123456');
     await tester.tap(find.text(lc.verifyAndLogin));
     await tester.pumpAndSettle();
     expect(loginSuccessCount, 1);
     expect(lastPopped?.boxId, 'b1');
-
     await openTfa(noTrust: true);
     expect(find.text(lc.tfaNoTrustedBanner), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).first, '13800138000');
     await tester.tap(find.text(lc.sendCode));
     await tester.pumpAndSettle();
-    expect(find.text(lc.smsCodeSent), findsOneWidget);
+    expect(
+      tester.getRect(find.text(lc.smsCodeSent)).bottom,
+      lessThan(tester.getRect(find.byType(TonalButton)).top),
+    );
     await tester.enterText(find.byType(TextFormField).at(1), '888888');
     await tester.tap(find.text(lc.verifyAndLogin));
     await tester.pumpAndSettle();
     expect(loginSuccessCount, 2);
-
     await openTfa();
     await tester.tap(find.text(lc.tfaMethodNoTrust));
     await tester.pumpAndSettle();
@@ -583,7 +586,6 @@ void main() {
     bridge.emitStreamData('admin-btn-1', const {'status': 'SUCCESS'});
     await tester.pumpAndSettle();
     expect(loginSuccessCount, 3);
-
     roleResponse = 'USER';
     await openTfa(user: 'bob');
     await tester.tap(find.text(lc.tfaMethodNoTrust));

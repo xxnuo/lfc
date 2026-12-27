@@ -464,6 +464,7 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
     return [
       generateSection(
         footer: lc.tfaHint,
+        last: true,
         items: [
           FormRow(
             title: lc.tfaCode,
@@ -485,7 +486,12 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
         ],
       ),
       Padding(
-        padding: EdgeInsets.symmetric(horizontal: context.listInsets.margin),
+        padding: EdgeInsets.fromLTRB(
+          context.listInsets.margin,
+          infoSectionSpacing,
+          context.listInsets.margin,
+          0,
+        ),
         child: FilledButton(
           onPressed: _submitting ? null : () => unawaited(_submitCode()),
           child: Text(lc.verifyAndLogin),
@@ -500,6 +506,7 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
     return [
       generateSection(
         footer: _notice,
+        last: true,
         items: [
           FormRow(
             title: lc.phoneNumber,
@@ -539,7 +546,12 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
         ],
       ),
       Padding(
-        padding: EdgeInsets.symmetric(horizontal: context.listInsets.margin),
+        padding: EdgeInsets.fromLTRB(
+          context.listInsets.margin,
+          infoSectionSpacing,
+          context.listInsets.margin,
+          0,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: infoSectionContentGap,
@@ -569,6 +581,7 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
     return [
       generateSection(
         footer: _notice,
+        last: true,
         items: [
           if (role == null)
             ListItem(
@@ -601,41 +614,49 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
             ),
         ],
       ),
-      Padding(
-        padding: EdgeInsets.symmetric(horizontal: context.listInsets.margin),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: infoSectionContentGap,
-          children: [
-            if (role == LazyCatUserRole.admin && _adminWaitingButton)
-              TonalButton(
-                size: TonalButtonSize.bar,
-                label: lc.cancelVerify,
-                onPressed: () => unawaited(_cancelAdminFlow()),
-              )
-            else if (role == LazyCatUserRole.admin)
-              FilledButton(
-                onPressed: _submitting
-                    ? null
-                    : () => unawaited(_startAdminButtonFlow()),
-                child: Text(lc.startButtonVerify),
-              )
-            else if (role == LazyCatUserRole.user)
-              FilledButton(
-                onPressed: _submitting || _approvalSent
-                    ? null
-                    : () => unawaited(_requestUserApproval()),
-                child: Text(lc.requestAdminApproval),
-              )
-            else if (role == LazyCatUserRole.unknown)
-              TonalButton(
-                size: TonalButtonSize.bar,
-                label: lc.retry,
-                onPressed: _checkingRole ? null : () => unawaited(_checkRole()),
-              ),
-          ],
+      if (role != null)
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            context.listInsets.margin,
+            infoSectionSpacing,
+            context.listInsets.margin,
+            0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: infoSectionContentGap,
+            children: [
+              if (role == LazyCatUserRole.admin && _adminWaitingButton)
+                TonalButton(
+                  size: TonalButtonSize.bar,
+                  label: lc.cancelVerify,
+                  onPressed: () => unawaited(_cancelAdminFlow()),
+                )
+              else if (role == LazyCatUserRole.admin)
+                FilledButton(
+                  onPressed: _submitting
+                      ? null
+                      : () => unawaited(_startAdminButtonFlow()),
+                  child: Text(lc.startButtonVerify),
+                )
+              else if (role == LazyCatUserRole.user)
+                FilledButton(
+                  onPressed: _submitting || _approvalSent
+                      ? null
+                      : () => unawaited(_requestUserApproval()),
+                  child: Text(lc.requestAdminApproval),
+                )
+              else if (role == LazyCatUserRole.unknown)
+                TonalButton(
+                  size: TonalButtonSize.bar,
+                  label: lc.retry,
+                  onPressed: _checkingRole
+                      ? null
+                      : () => unawaited(_checkRole()),
+                ),
+            ],
+          ),
         ),
-      ),
     ];
   }
 
