@@ -406,119 +406,185 @@ void main() {
 
   group('LazyCatSystemUpdateService', () {
     test(
-      'covers info, check, download, pause, install 202, auto-download, OsStatus',
+      'uses OSUpgraderService, testflight API, and QueryOsStatus boxId',
       () async {
+        var upgraderState = 'DOWNLOADING';
+        Map<String, dynamic>? downloadRequest;
+        final queriedUris = <Uri>[];
         final bridge = FakeLazyCatBridge();
         addTearDown(bridge.dispose);
         bridge.onShellApi = (method, payload) async {
           if (method == LazyCatShellApi.queryOsStatusMethod) {
+            expect(payload, const <String, dynamic>{'boxId': 'b1'});
             return const <String, dynamic>{
               'ok': true,
               'response': <String, dynamic>{
-                'status': 'Upgrading',
-                'exceptionReason': '',
+                'status': 'Normal',
+                'exceptionReason': 'Unknown',
               },
             };
           }
-          expect(payload['target'], 'box_domain');
-          return switch (payload['path']) {
-            LazyCatSystemUpdateService.infoPath => const <String, dynamic>{
+          if (method == LazyCatShellApi.queryLzcServerMethod) {
+            expect(
+              payload['key'],
+              LazyCatSystemUpdateService.testflightServerKey,
+            );
+            return const <String, dynamic>{
               'ok': true,
-              'response': <String, dynamic>{
-                'statusCode': 200,
-                'body': <String, dynamic>{
-                  'currentVersion': '1.2.0',
-                  'currentBaseosVersion': '0.9.0',
-                  'task': <String, dynamic>{
-                    'state': 'DOWNLOADING',
-                    'targetVersion': '1.3.0',
-                    'completedBytes': 50,
-                    'totalBytes': 100,
-                  },
+              'response': <String, dynamic>{'value': 'testflight.example.test'},
+            };
+          }
+          expect(method, LazyCatShellApi.boxServiceCallMethod);
+          expect(
+            payload['serviceName'],
+            LazyCatSystemUpdateService.daemonServiceName,
+          );
+          return switch (payload['method']) {
+            LazyCatSystemUpdateService.upgraderGetInfoMethod =>
+              <String, dynamic>{
+                'ok': true,
+                'response': <String, dynamic>{
+                  'state': upgraderState,
+                  'bsid': 'bsid-99',
+                  'currentVersion': 'v1.6.2',
+                  'currentBaseosVersion': 'v0.1.94',
+                  'downloadVersion': 'v1.6.3',
+                  'downloadComplete': 50,
+                  'downloadTotal': 100,
                 },
               },
-            },
-            LazyCatSystemUpdateService.checkPath => const <String, dynamic>{
-              'ok': true,
-              'response': <String, dynamic>{
-                'statusCode': 200,
-                'body': <String, dynamic>{
-                  'info': <String, dynamic>{'currentVersion': '1.2.0'},
-                  'update': <String, dynamic>{
-                    'targetVersion': '1.3.0',
-                    'updateOs': true,
-                    'totalBytes': 1024,
-                    'changelog': 'Bug fixes',
-                  },
-                },
+            LazyCatSystemUpdateService.upgraderDownloadMethod => () {
+              downloadRequest = Map<String, dynamic>.from(
+                payload['request'] as Map,
+              );
+              upgraderState = 'DOWNLOADING';
+              return const <String, dynamic>{
+                'ok': true,
+                'response': <String, dynamic>{},
+              };
+            }(),
+            LazyCatSystemUpdateService.upgraderPauseMethod => () {
+              upgraderState = 'DOWNLOAD_PAUSED';
+              return const <String, dynamic>{
+                'ok': true,
+                'response': <String, dynamic>{},
+              };
+            }(),
+            LazyCatSystemUpdateService.upgraderInstallMethod =>
+              const <String, dynamic>{
+                'ok': true,
+                'response': <String, dynamic>{},
               },
-            },
-            LazyCatSystemUpdateService.downloadPath => const <String, dynamic>{
-              'ok': true,
-              'response': <String, dynamic>{
-                'statusCode': 200,
-                'body': <String, dynamic>{
-                  'currentVersion': '1.2.0',
-                  'task': <String, dynamic>{'state': 'DOWNLOADING'},
-                },
-              },
-            },
-            LazyCatSystemUpdateService.pausePath => const <String, dynamic>{
-              'ok': true,
-              'response': <String, dynamic>{
-                'statusCode': 200,
-                'body': <String, dynamic>{
-                  'currentVersion': '1.2.0',
-                  'task': <String, dynamic>{'state': 'PAUSED'},
-                },
-              },
-            },
-            LazyCatSystemUpdateService.installPath => const <String, dynamic>{
-              'ok': true,
-              'response': <String, dynamic>{'statusCode': 202},
-            },
-            LazyCatSystemUpdateService.autoDownloadPath => <String, dynamic>{
-              'ok': true,
-              'response': <String, dynamic>{
-                'statusCode': 200,
-                'body': <String, dynamic>{
-                  'enabled': payload['method'] == 'PUT'
-                      ? (payload['body'] as Map)['enabled']
-                      : true,
-                },
-              },
-            },
             _ => const <String, dynamic>{
               'ok': true,
-              'response': <String, dynamic>{'statusCode': 200},
+              'response': <String, dynamic>{},
             },
           };
         };
 
-        final service = LazyCatSystemUpdateService(LazyCatShellApi(bridge));
+        final service = LazyCatSystemUpdateService(
+          LazyCatShellApi(bridge),
+          httpGetJson: (uri, timeout) async {
+            queriedUris.add(uri);
+            return fakeLazyCatJsonGet(
+              latestVersion: 'v1.6.3',
+              latestBaseosVersion: 'v0.1.95',
+              changelog: 'Bug fixes',
+              size: 1024,
+            )(uri, timeout);
+          },
+        );
         final info = await service.getInfo('b1');
+        expect(info.bsid, 'bsid-99');
+        expect(info.currentVersion, 'v1.6.2');
         expect(info.task?.state, LazyCatSystemUpdateState.downloading);
         expect(info.task?.progress, 0.5);
 
-        final check = await service.checkUpdate('b1');
+        final check = await service.checkUpdate('b1', boxName: 'wl2');
         expect(check.hasUpdate, isTrue);
-        expect(check.update?.targetVersion, '1.3.0');
+        expect(check.update?.targetVersion, 'v1.6.3');
+        expect(check.update?.targetBaseosVersion, 'v0.1.95');
+        expect(check.update?.changelog, 'Bug fixes');
+        expect(queriedUris.first.host, 'testflight.example.test');
+        expect(queriedUris.first.queryParameters['bsid'], 'bsid-99');
+        expect(queriedUris.first.queryParameters['boxName'], 'wl2');
 
         expect(
-          (await service.startDownload('b1')).task?.state,
+          (await service.startDownload('b1', update: check.update)).task?.state,
           LazyCatSystemUpdateState.downloading,
         );
+        expect(downloadRequest?['version'], 'v1.6.3');
+        expect(downloadRequest?['baseosVersion'], 'v0.1.95');
+        final entries = downloadRequest?['entries'] as List<dynamic>;
+        expect((entries.single as Map).containsKey('type'), isFalse);
+
         expect(
           (await service.pauseDownload('b1')).task?.state,
           LazyCatSystemUpdateState.paused,
         );
         expect(await service.installUpdate('b1'), isNull);
-        expect(await service.getAutoDownload('b1'), isTrue);
-        expect(await service.setAutoDownload('b1', false), isFalse);
 
         final os = await service.queryOsStatus('b1');
-        expect(os.status, LazyCatOsStatusKind.upgrading);
+        expect(os.status, LazyCatOsStatusKind.normal);
+        expect(os.exceptionReason, isEmpty);
+
+        final exc = LazyCatOsStatus.fromJson(const <String, dynamic>{
+          'status': 'Exception',
+          'exceptionReason': 'WaitDataDiskDecryption',
+        });
+        expect(exc.status, LazyCatOsStatusKind.exception);
+        expect(exc.exceptionReason, 'WaitDataDiskDecryption');
       },
     );
+
+    test('falls back to legacy OSUpgradeService when unimplemented', () async {
+      final bridge = FakeLazyCatBridge();
+      addTearDown(bridge.dispose);
+      bridge.onShellApi = (method, payload) async {
+        return switch (payload['method']) {
+          LazyCatSystemUpdateService.upgraderGetInfoMethod =>
+            const <String, dynamic>{
+              'ok': false,
+              'error': <String, dynamic>{
+                'code': 'UNIMPLEMENTED',
+                'message': 'method not found',
+              },
+            },
+          LazyCatSystemUpdateService.legacyLocalMethod =>
+            const <String, dynamic>{
+              'ok': true,
+              'response': <String, dynamic>{'version': 'v1.2.0'},
+            },
+          LazyCatSystemUpdateService.legacyProgressMethod =>
+            const <String, dynamic>{
+              'ok': true,
+              'response': <String, dynamic>{
+                'version': 'v1.3.0',
+                'status': 'completed',
+                'complete': 200,
+                'total': 200,
+              },
+            },
+          LazyCatSystemUpdateService.legacyUpdateStatusMethod =>
+            const <String, dynamic>{
+              'ok': true,
+              'response': <String, dynamic>{'installing': false},
+            },
+          _ => const <String, dynamic>{
+            'ok': true,
+            'response': <String, dynamic>{},
+          },
+        };
+      };
+
+      final service = LazyCatSystemUpdateService(
+        LazyCatShellApi(bridge),
+        httpGetJson: fakeLazyCatJsonGet(),
+      );
+      final info = await service.getInfo('b1');
+      expect(info.currentVersion, 'v1.2.0');
+      expect(info.task?.state, LazyCatSystemUpdateState.downloaded);
+      expect(info.task?.progress, 1.0);
+    });
   });
 }

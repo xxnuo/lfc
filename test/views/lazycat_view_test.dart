@@ -351,6 +351,11 @@ void main() {
         find.textContaining('[lazycat-sidecar] relay probe failed'),
         findsOneWidget,
       );
+      expect(
+        tester.getRect(find.textContaining(longReason)).top -
+            tester.getRect(find.text(lc.uploadLogsShort)).bottom,
+        greaterThanOrEqualTo(infoSectionSpacing),
+      );
 
       await tester.tap(find.text(lc.copyLogs));
       await tester.pumpAndSettle();

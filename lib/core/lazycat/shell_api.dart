@@ -426,7 +426,7 @@ final class LazyCatShellApi {
   }) async {
     final envelope = await _bridge.callShellApi(
       queryOsStatusMethod,
-      <String, dynamic>{'id': boxId},
+      <String, dynamic>{'boxId': boxId},
       timeout: timeout,
     );
     return _unwrapResponse(envelope);

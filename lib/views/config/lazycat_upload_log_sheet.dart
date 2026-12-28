@@ -92,38 +92,19 @@ class _LazyCatUploadLogSheetState extends ConsumerState<LazyCatUploadLogSheet> {
     }
   }
 
-  Widget _copyRow(BuildContext context, String title, String value) {
-    return ListItem(
-      title: Text(title),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: infoSectionContentGap,
-        children: [
-          Flexible(
-            child: TooltipLabel(
-              value,
-              style: context.listValueStyle.toTabular,
-              maxLines: 1,
-            ),
-          ),
-          const GlyphIcon(AppGlyphs.copy, size: listBadgeGlyphSize),
-        ],
-      ),
-      onTap: () => unawaited(dialogs.copy(value)),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final lc = LazyCatL10n.of(context);
     final box = widget.box;
     final result = _result;
     final backupPath = _backupPath ?? result?.appLogPath ?? '';
+    final hasResultIds =
+        result != null && (result.id.isNotEmpty || result.boxId.isNotEmpty);
     return Scaffold(
       title: lc.uploadLogs,
       body: SectionsView(
         shrinkWrap: true,
-        bottom: 20,
+        bottom: context.listInsets.margin,
         banner: ErrorBanner(message: _error),
         children: [
           if (box != null)
@@ -134,17 +115,10 @@ class _LazyCatUploadLogSheetState extends ConsumerState<LazyCatUploadLogSheet> {
               items: [
                 DetailRow.text(title: lc.associatedBox, value: _boxLabel(box)),
               ],
-            )
-          else
-            generateSection(
-              items: [
-                ListItem(
-                  leading: const GlyphIcon(AppGlyphs.info),
-                  title: Text(lc.clientOnlyLogHint),
-                ),
-              ],
             ),
           generateSection(
+            footer: box == null ? lc.clientOnlyLogHint : null,
+            last: box == null,
             items: [
               FormRow(
                 title: lc.issueDescription,
@@ -166,29 +140,40 @@ class _LazyCatUploadLogSheetState extends ConsumerState<LazyCatUploadLogSheet> {
             ],
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(
-              context.listInsets.margin,
-              0,
-              context.listInsets.margin,
-              infoSectionSpacing,
-            ),
-            child: FilledButton.icon(
-              onPressed: _uploading ? null : () => unawaited(_submit()),
-              icon: _uploading
-                  ? const ActivityIndicator()
-                  : const GlyphIcon(AppGlyphs.upload, fill: 1),
-              label: Text(_uploading ? lc.uploadingLogs : lc.uploadLogsShort),
+            padding: const EdgeInsets.only(top: infoSectionSpacing),
+            child: ElasticPress(
+              enabled: !_uploading,
+              child: FilledButton.icon(
+                style: ButtonStyle.from(
+                  minimumSize: const Size(double.infinity, 44),
+                ),
+                onPressed: _uploading ? null : () => unawaited(_submit()),
+                icon: _uploading
+                    ? ActivityIndicator(
+                        color: context.colorScheme.onSurface.opacity38,
+                      )
+                    : const GlyphIcon(AppGlyphs.upload, fill: 1),
+                label: Text(_uploading ? lc.uploadingLogs : lc.uploadLogsShort),
+              ),
             ),
           ),
-          if (result != null)
+          if (hasResultIds)
             generateSection(
               title: lc.uploadSuccessTitle,
               last: backupPath.isEmpty,
               items: [
                 if (result.id.isNotEmpty)
-                  _copyRow(context, lc.clientLogId, result.id),
+                  DetailRow.text(
+                    title: lc.clientLogId,
+                    value: result.id,
+                    copyable: true,
+                  ),
                 if (result.boxId.isNotEmpty)
-                  _copyRow(context, lc.boxLogId, result.boxId),
+                  DetailRow.text(
+                    title: lc.boxLogId,
+                    value: result.boxId,
+                    copyable: true,
+                  ),
               ],
             ),
           if (backupPath.isNotEmpty)

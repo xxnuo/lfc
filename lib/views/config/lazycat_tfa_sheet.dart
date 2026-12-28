@@ -460,6 +460,20 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
     });
   }
 
+  Widget _primaryButton({
+    required String label,
+    required VoidCallback? onPressed,
+  }) {
+    return ElasticPress(
+      enabled: onPressed != null,
+      child: FilledButton(
+        style: ButtonStyle.from(minimumSize: const Size(double.infinity, 44)),
+        onPressed: onPressed,
+        child: Text(label),
+      ),
+    );
+  }
+
   List<Widget> _buildCodeMethod(BuildContext context, LazyCatL10n lc) {
     return [
       generateSection(
@@ -486,15 +500,10 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
         ],
       ),
       Padding(
-        padding: EdgeInsets.fromLTRB(
-          context.listInsets.margin,
-          infoSectionSpacing,
-          context.listInsets.margin,
-          0,
-        ),
-        child: FilledButton(
+        padding: const EdgeInsets.only(top: infoSectionSpacing),
+        child: _primaryButton(
+          label: lc.verifyAndLogin,
           onPressed: _submitting ? null : () => unawaited(_submitCode()),
-          child: Text(lc.verifyAndLogin),
         ),
       ),
     ];
@@ -546,12 +555,7 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
         ],
       ),
       Padding(
-        padding: EdgeInsets.fromLTRB(
-          context.listInsets.margin,
-          infoSectionSpacing,
-          context.listInsets.margin,
-          0,
-        ),
+        padding: const EdgeInsets.only(top: infoSectionSpacing),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: infoSectionContentGap,
@@ -564,11 +568,11 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
                   : null,
             ),
             if (_smsCodeSent)
-              FilledButton(
+              _primaryButton(
+                label: lc.verifyAndLogin,
                 onPressed: _submitting
                     ? null
                     : () => unawaited(_handlePhoneTrust(verifyCode: true)),
-                child: Text(lc.verifyAndLogin),
               ),
           ],
         ),
@@ -585,6 +589,9 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
         items: [
           if (role == null)
             ListItem(
+              padding: _checkingRole
+                  ? null
+                  : ListItem.chevronPaddingOf(context),
               leading: const GlyphIcon(AppGlyphs.account),
               title: Text(_checkingRole ? lc.checkingRole : lc.checkUserRole),
               trailing: _checkingRole
@@ -616,12 +623,7 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
       ),
       if (role != null)
         Padding(
-          padding: EdgeInsets.fromLTRB(
-            context.listInsets.margin,
-            infoSectionSpacing,
-            context.listInsets.margin,
-            0,
-          ),
+          padding: const EdgeInsets.only(top: infoSectionSpacing),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: infoSectionContentGap,
@@ -633,18 +635,18 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
                   onPressed: () => unawaited(_cancelAdminFlow()),
                 )
               else if (role == LazyCatUserRole.admin)
-                FilledButton(
+                _primaryButton(
+                  label: lc.startButtonVerify,
                   onPressed: _submitting
                       ? null
                       : () => unawaited(_startAdminButtonFlow()),
-                  child: Text(lc.startButtonVerify),
                 )
               else if (role == LazyCatUserRole.user)
-                FilledButton(
+                _primaryButton(
+                  label: lc.requestAdminApproval,
                   onPressed: _submitting || _approvalSent
                       ? null
                       : () => unawaited(_requestUserApproval()),
-                  child: Text(lc.requestAdminApproval),
                 )
               else if (role == LazyCatUserRole.unknown)
                 TonalButton(
@@ -660,6 +662,38 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
     ];
   }
 
+  Widget _buildNoTrustedNotice(BuildContext context, LazyCatL10n lc) {
+    final colorScheme = context.colorScheme;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: infoSectionSpacing),
+      padding: const EdgeInsets.all(16),
+      decoration: ShapeDecoration(
+        color: colorScheme.warningContainer,
+        shape: AppShape.xl,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: infoSectionContentGap,
+        children: [
+          GlyphIcon(
+            AppGlyphs.warning,
+            size: 20.ap(context),
+            color: colorScheme.onWarningContainer,
+          ),
+          Expanded(
+            child: Text(
+              lc.tfaNoTrustedBanner,
+              style: AppTextStyle.subheadline
+                  .of(context)
+                  .copyWith(color: colorScheme.onWarningContainer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final lc = LazyCatL10n.of(context);
@@ -667,35 +701,18 @@ class _LazyCatTfaSheetState extends ConsumerState<LazyCatTfaSheet> {
       title: lc.tfaTitle,
       body: SectionsView(
         shrinkWrap: true,
-        bottom: 20,
+        bottom: context.listInsets.margin,
         banner: ErrorBanner(message: _error),
         children: [
-          if (widget.initialNoTrustedDevice)
-            generateSection(
-              items: [
-                ListItem(
-                  leading: GlyphIcon(
-                    AppGlyphs.warning,
-                    color: context.colorScheme.warning,
-                  ),
-                  title: Text(lc.tfaNoTrustedBanner),
-                ),
-              ],
-            ),
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: context.listInsets.margin,
-              vertical: segmentedControlOverhangY,
-            ),
-            child: SegmentedControl<_TfaMethod>(
-              segments: [
-                (_TfaMethod.code, lc.tfaMethodCode),
-                (_TfaMethod.sms, lc.tfaMethodSms),
-                (_TfaMethod.noTrust, lc.tfaMethodNoTrust),
-              ],
-              value: _method,
-              onChanged: _onMethodChanged,
-            ),
+          if (widget.initialNoTrustedDevice) _buildNoTrustedNotice(context, lc),
+          SegmentedControl<_TfaMethod>(
+            segments: [
+              (_TfaMethod.code, lc.tfaMethodCode),
+              (_TfaMethod.sms, lc.tfaMethodSms),
+              (_TfaMethod.noTrust, lc.tfaMethodNoTrust),
+            ],
+            value: _method,
+            onChanged: _onMethodChanged,
           ),
           ...switch (_method) {
             _TfaMethod.code => _buildCodeMethod(context, lc),

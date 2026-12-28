@@ -23,11 +23,7 @@ import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
 import '../helpers/test_app.dart';
 
-Map<String, dynamic> _ok(Map<String, dynamic> response) => {
-  'ok': true,
-  'response': response,
-};
-
+Map<String, dynamic> _ok(Map<String, dynamic> r) => {'ok': true, 'response': r};
 Map<String, dynamic> _httpOk(Object body) =>
     _ok({'statusCode': 200, 'body': body});
 
@@ -54,28 +50,21 @@ void main() {
     await useAppPaths(tempRoot);
   });
 
-  tearDown(() {
-    if (tempRoot.existsSync()) {
-      tempRoot.deleteSync(recursive: true);
-    }
-  });
+  tearDown(
+    () => tempRoot.existsSync() ? tempRoot.deleteSync(recursive: true) : null,
+  );
 
   String? Function() mockClipboard(WidgetTester tester) {
     String? copied;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String?;
-        }
-        return null;
-      },
-    );
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
     addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     return () => copied;
   }
@@ -84,6 +73,7 @@ void main() {
     WidgetTester tester, {
     required FakeLazyCatBridge bridge,
     required Widget child,
+    LazyCatJsonGet? httpGetJson,
   }) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
@@ -95,6 +85,9 @@ void main() {
       overrides: [
         coreHandlerProvider.overrideWithValue(core.controller),
         lazyCatRuntimeManagerProvider.overrideWithValue(manager),
+        lazyCatJsonGetProvider.overrideWithValue(
+          httpGetJson ?? fakeLazyCatJsonGet(),
+        ),
         isDeveloperBuildProvider.overrideWithValue(false),
       ],
     );
@@ -290,8 +283,18 @@ void main() {
       );
       expect(find.text('654 321'), findsOneWidget);
       expect(find.textContaining('WorkMac'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ListHeader),
+          matching: find.text(lc.messagesSection),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('New device request'), findsOneWidget);
       expect(find.text('System notice'), findsOneWidget);
+      final approveRect = tester.getRect(find.text(lc.approve));
+      final rejectRect = tester.getRect(find.text(lc.reject));
+      expect((approveRect.center.dy - rejectRect.center.dy).abs(), lessThan(1));
       await tester.tap(find.text(lc.approve));
       await tester.pumpAndSettle();
       expect(actions, contains('noTrust:11:0'));
@@ -309,53 +312,37 @@ void main() {
     'LazyCatSystemUpdateSheet renders version/changelog and gates admin actions',
     (tester) async {
       var taskState = 'IDLE';
-      var autoDownload = false;
       final calls = <String>[];
 
       final bridge = FakeLazyCatBridge();
       bridge.onShellApi = (method, payload) async {
         if (method == LazyCatShellApi.queryOsStatusMethod) {
-          return _ok(const {'status': 'Normal'});
+          expect(payload['boxId'], 'b1');
+          return _ok(const {'status': 'Normal', 'exceptionReason': 'Unknown'});
         }
-        if (method == LazyCatShellApi.boxHttpRequestMethod) {
-          final path = payload['path'] as String;
-          final httpMethod = payload['method'] as String;
-          calls.add('$httpMethod:$path');
-          return switch (path) {
-            LazyCatSystemUpdateService.infoPath => _httpOk({
+        if (method == LazyCatShellApi.queryLzcServerMethod) {
+          return _ok(const {'value': 'testflight.test'});
+        }
+        if (method == LazyCatShellApi.boxServiceCallMethod) {
+          final rpcMethod = payload['method'] as String;
+          calls.add(rpcMethod);
+          return switch (rpcMethod) {
+            LazyCatSystemUpdateService.upgraderGetInfoMethod => _ok({
+              'state': taskState,
+              'bsid': 'bsid-1',
               'currentVersion': '1.0.0',
               'currentBaseosVersion': '2.0.0',
-              'task': {
-                'state': taskState,
-                'completedBytes': 52428800,
-                'totalBytes': 104857600,
-              },
+              'downloadComplete': 52428800,
+              'downloadTotal': 104857600,
             }),
-            LazyCatSystemUpdateService.checkPath => _httpOk(const {
-              'info': {
-                'currentVersion': '1.0.0',
-                'currentBaseosVersion': '2.0.0',
-              },
-              'update': {
-                'targetVersion': '1.2.0',
-                'updateOs': true,
-                'totalBytes': 104857600,
-                'changelog': '- Fix relay reconnect',
-              },
-            }),
-            LazyCatSystemUpdateService.downloadPath => _httpOk({
-              'currentVersion': '1.0.0',
-              'task': {'state': taskState = 'DOWNLOADED'},
-            }),
-            LazyCatSystemUpdateService.installPath => _httpOk({
-              'currentVersion': '1.0.0',
-              'task': {'state': taskState = 'IDLE'},
-            }),
-            LazyCatSystemUpdateService.autoDownloadPath => _httpOk({
-              'enabled': httpMethod == 'PUT'
-                  ? autoDownload = (payload['body'] as Map)['enabled'] as bool
-                  : autoDownload,
-            }),
+            LazyCatSystemUpdateService.upgraderDownloadMethod => () {
+              taskState = 'DOWNLOAD_COMPLETED';
+              return _ok(const {});
+            }(),
+            LazyCatSystemUpdateService.upgraderInstallMethod => () {
+              taskState = 'IDLE';
+              return _ok(const {});
+            }(),
             _ => _ok(const {}),
           };
         }
@@ -368,36 +355,40 @@ void main() {
         isAdminLogin: true,
         status: LazyCatBoxStatus.ready,
       );
+      final cloudMock = fakeLazyCatJsonGet(
+        latestVersion: '1.2.0',
+        latestBaseosVersion: '2.0.0',
+        changelog: '- Fix relay reconnect',
+      );
       await pumpHost(
         tester,
         bridge: bridge,
+        httpGetJson: cloudMock,
         child: const LazyCatSystemUpdateSheet(box: adminBox),
       );
       final lc = LazyCatL10n.of(
         tester.element(find.byType(LazyCatSystemUpdateSheet)),
       );
-
       expect(find.text('1.0.0'), findsOneWidget);
       expect(find.text('1.2.0'), findsOneWidget);
       expect(find.text('- Fix relay reconnect'), findsOneWidget);
-      expect(find.text(lc.downloadUpdate), findsOneWidget);
-      expect(find.text(lc.autoDownloadUpdate), findsOneWidget);
+      expect(find.text('Unknown'), findsNothing);
       await tester.tap(find.text(lc.downloadUpdate));
       await tester.pumpAndSettle();
       expect(
         calls,
-        contains('POST:${LazyCatSystemUpdateService.downloadPath}'),
+        contains(LazyCatSystemUpdateService.upgraderDownloadMethod),
       );
       await tester.tap(find.text(lc.installNow));
       await tester.pumpAndSettle();
-      expect(find.text(lc.installConfirmTitle), findsOneWidget);
       await tester.tap(find.text(lc.installNow).last);
       await tester.pumpAndSettle();
-      expect(calls, contains('POST:${LazyCatSystemUpdateService.installPath}'));
+      expect(calls, contains(LazyCatSystemUpdateService.upgraderInstallMethod));
       taskState = 'IDLE';
       await pumpHost(
         tester,
         bridge: bridge,
+        httpGetJson: cloudMock,
         child: const LazyCatSystemUpdateSheet(
           box: LazyCatBoxInfo(
             boxId: 'b1',
@@ -407,7 +398,6 @@ void main() {
         ),
       );
       expect(find.text(lc.downloadUpdate), findsNothing);
-      expect(find.text(lc.autoDownloadUpdate), findsNothing);
       expect(find.text(lc.adminOnlyNote), findsOneWidget);
     },
   );
@@ -449,6 +439,11 @@ void main() {
       tester.element(find.byType(LazyCatUploadLogSheet)),
     );
     final fields = find.byType(TextFormField);
+    final uploadButton = find.byType(FilledButton);
+    expect(
+      tester.getRect(uploadButton).top - tester.getRect(fields.at(1)).bottom,
+      greaterThanOrEqualTo(infoSectionSpacing),
+    );
     await tester.enterText(fields.at(0), 'Slow relay');
     await tester.enterText(fields.at(1), 'dev@example.com');
     await tester.tap(find.text(lc.uploadLogsShort));

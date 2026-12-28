@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/providers/providers.dart';
-import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -25,7 +25,6 @@ class _LazyCatSystemUpdateSheetState
   LazyCatSystemUpdateInfo? _info;
   LazyCatSystemUpdateCheckResult? _checkResult;
   LazyCatOsStatus? _osStatus;
-  bool? _autoDownload;
   var _loading = true;
   var _busy = false;
   String? _error;
@@ -74,7 +73,7 @@ class _LazyCatSystemUpdateSheetState
   Future<void> _loadAll({required bool forceCheck}) async {
     if (mounted) {
       setState(() {
-        _loading = _effectiveInfo == null;
+        _loading = _effectiveInfo == null && _osStatus == null;
         _busy = true;
         _error = null;
       });
@@ -83,22 +82,23 @@ class _LazyCatSystemUpdateSheetState
     LazyCatSystemUpdateInfo? info = _info;
     LazyCatSystemUpdateCheckResult? check = _checkResult;
     LazyCatOsStatus? osStatus = _osStatus;
-    bool? autoDownload = _autoDownload;
-    String? firstError;
+    String? checkError;
+    String? infoError;
+    String? statusError;
 
     await Future.wait([
       action
           .getBoxSystemUpdateInfo(_boxId)
           .then((value) => info = value)
           .catchError((Object e) {
-            firstError ??= compactError(e);
+            infoError = compactError(e);
             return info ?? const LazyCatSystemUpdateInfo();
           }),
       action
           .queryBoxOsStatus(_boxId)
           .then((value) => osStatus = value)
           .catchError((Object e) {
-            firstError ??= compactError(e);
+            statusError = compactError(e);
             return osStatus ??
                 const LazyCatOsStatus(status: LazyCatOsStatusKind.unknown);
           }),
@@ -106,28 +106,26 @@ class _LazyCatSystemUpdateSheetState
           .checkBoxSystemUpdate(_boxId, force: forceCheck)
           .then((value) => check = value)
           .catchError((Object e) {
-            firstError ??= compactError(e);
+            checkError = compactError(e);
             return check ??
                 LazyCatSystemUpdateCheckResult(
                   info: info ?? const LazyCatSystemUpdateInfo(),
                 );
           }),
-      if (widget.box.isAdminLogin)
-        action
-            .getBoxAutoDownload(_boxId)
-            .then((value) => autoDownload = value)
-            .catchError((Object _) => autoDownload ?? false),
     ]);
 
     if (!mounted) {
       return;
     }
+    final resolvedInfo = info ?? check?.info;
+    final visibleError =
+        checkError ??
+        (resolvedInfo == null ? (infoError ?? statusError) : null);
     setState(() {
-      _info = info ?? check?.info;
+      _info = resolvedInfo;
       _checkResult = check;
       _osStatus = osStatus;
-      _autoDownload = autoDownload;
-      _error = (_info == null && check == null) ? firstError : null;
+      _error = visibleError;
       _loading = false;
       _busy = false;
     });
@@ -164,7 +162,7 @@ class _LazyCatSystemUpdateSheetState
     try {
       final info = await ref
           .read(lazyCatActionProvider.notifier)
-          .downloadBoxSystemUpdate(_boxId);
+          .downloadBoxSystemUpdate(_boxId, update: _checkResult?.update);
       if (mounted) {
         setState(() => _info = info);
         _syncPolling();
@@ -229,6 +227,7 @@ class _LazyCatSystemUpdateSheetState
           _info =
               info ??
               LazyCatSystemUpdateInfo(
+                bsid: _effectiveInfo?.bsid ?? '',
                 currentVersion: _effectiveInfo?.currentVersion ?? '',
                 currentBaseosVersion:
                     _effectiveInfo?.currentBaseosVersion ?? '',
@@ -248,17 +247,6 @@ class _LazyCatSystemUpdateSheetState
         setState(() => _busy = false);
       }
     }
-  }
-
-  Future<void> _toggleAutoDownload(bool enabled) async {
-    await globalState.safeRun(() async {
-      final actual = await ref
-          .read(lazyCatActionProvider.notifier)
-          .setBoxAutoDownload(_boxId, enabled);
-      if (mounted) {
-        setState(() => _autoDownload = actual);
-      }
-    }, silence: false);
   }
 
   (String, RecordTone) _osStatusPresentation(
@@ -324,7 +312,7 @@ class _LazyCatSystemUpdateSheetState
     return '$bytes B';
   }
 
-  Widget _buildTaskCard(BuildContext context, LazyCatSystemUpdateTask task) {
+  Widget _buildTaskSection(BuildContext context, LazyCatSystemUpdateTask task) {
     final lc = LazyCatL10n.of(context);
     final (label, tone) = _taskStatePresentation(task.state, lc);
     final progress = task.progress;
@@ -336,13 +324,12 @@ class _LazyCatSystemUpdateSheetState
       if (percentText.isNotEmpty) percentText,
       if (bytesText.isNotEmpty) bytesText,
     ].join(' · ');
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: context.listInsets.margin),
-      child: Card(
-        shape: AppShape.all(AppCorner.lg),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
+    return generateSection(
+      title: lc.updateProgress,
+      items: [
+        DecorationListItem(
+          minVerticalPadding: 14,
+          title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: infoSectionContentGap,
             children: [
@@ -357,7 +344,11 @@ class _LazyCatSystemUpdateSheetState
               if (task.state == LazyCatSystemUpdateState.downloading ||
                   task.state == LazyCatSystemUpdateState.paused ||
                   task.state == LazyCatSystemUpdateState.installing)
-                LinearProgressIndicator(value: progress),
+                LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 4,
+                  backgroundColor: context.colorScheme.primary.opacity15,
+                ),
               if (task.error.isNotEmpty)
                 Text(
                   task.error,
@@ -368,7 +359,7 @@ class _LazyCatSystemUpdateSheetState
             ],
           ),
         ),
-      ),
+      ],
     );
   }
 
@@ -405,16 +396,6 @@ class _LazyCatSystemUpdateSheetState
           leading: const GlyphIcon(AppGlyphs.cloudDownload),
           title: Text(lc.downloadUpdate),
           onTap: _busy ? null : () => unawaited(_startDownload()),
-        ),
-      );
-    }
-    if (_autoDownload != null) {
-      items.add(
-        ListItem.toggle(
-          leading: const GlyphIcon(AppGlyphs.autoCheckUpdate),
-          title: Text(lc.autoDownloadUpdate),
-          value: _autoDownload!,
-          onChanged: (value) => unawaited(_toggleAutoDownload(value)),
         ),
       );
     }
@@ -463,36 +444,17 @@ class _LazyCatSystemUpdateSheetState
         ],
       ),
       if (update.changelog.trim().isNotEmpty)
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            context.listInsets.margin,
-            0,
-            context.listInsets.margin,
-            infoSectionSpacing,
-          ),
-          child: Card(
-            shape: AppShape.all(AppCorner.lg),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: infoSectionContentGap,
-                children: [
-                  Text(
-                    lc.changelog,
-                    style: AppTextStyle.subheadline.of(
-                      context,
-                      emphasized: true,
-                    ),
-                  ),
-                  SelectableText(
-                    update.changelog.trim(),
-                    style: AppTextStyle.footnote.of(context),
-                  ),
-                ],
+        generateSection(
+          title: lc.changelog,
+          items: [
+            DecorationListItem(
+              minVerticalPadding: 14,
+              title: SelectableText(
+                update.changelog.trim(),
+                style: AppTextStyle.footnote.of(context),
               ),
             ),
-          ),
+          ],
         ),
     ];
   }
@@ -513,6 +475,25 @@ class _LazyCatSystemUpdateSheetState
     final adminActions = widget.box.isAdminLogin
         ? _buildAdminActions(context, lc, hasUpdate, task)
         : const <Widget>[];
+    final statusItems = <Widget>[
+      if (info != null && info.currentVersion.isNotEmpty)
+        DetailRow.text(title: lc.currentVersion, value: info.currentVersion),
+      if (info != null && info.currentBaseosVersion.isNotEmpty)
+        DetailRow.text(
+          title: lc.baseosVersion,
+          value: info.currentBaseosVersion,
+        ),
+      if (osPresentation != null)
+        DetailRow(
+          title: lc.boxOsStatus,
+          value: RecordLabel(label: osPresentation.$1, tone: osPresentation.$2),
+        ),
+      if (osStatus != null && osStatus.exceptionReason.isNotEmpty)
+        DetailRow.stacked(
+          title: lc.osStatusException,
+          value: osStatus.exceptionReason,
+        ),
+    ];
     return Scaffold(
       title: lc.systemUpdate,
       iconActions: [
@@ -527,56 +508,11 @@ class _LazyCatSystemUpdateSheetState
         isLoading: _loading,
         child: SectionsView(
           bottom: context.listInsets.margin,
+          banner: ErrorBanner(message: _error),
           children: [
-            if (_error != null)
-              generateSection(
-                items: [
-                  ListItem(
-                    leading: GlyphIcon(
-                      AppGlyphs.error,
-                      color: context.colorScheme.error,
-                    ),
-                    title: Text(_error!),
-                    trailing: Text(lc.retry, style: context.listValueStyle),
-                    onTap: () => unawaited(_loadAll(forceCheck: true)),
-                  ),
-                ],
-              ),
-            generateSection(
-              items: [
-                if (info != null && info.currentVersion.isNotEmpty)
-                  DetailRow.text(
-                    title: lc.currentVersion,
-                    value: info.currentVersion,
-                  ),
-                if (info != null && info.currentBaseosVersion.isNotEmpty)
-                  DetailRow.text(
-                    title: lc.baseosVersion,
-                    value: info.currentBaseosVersion,
-                  ),
-                if (osPresentation != null)
-                  DetailRow(
-                    title: lc.boxOsStatus,
-                    value: RecordLabel(
-                      label: osPresentation.$1,
-                      tone: osPresentation.$2,
-                    ),
-                  ),
-                if (osStatus != null && osStatus.exceptionReason.isNotEmpty)
-                  DetailRow.stacked(
-                    title: lc.osStatusException,
-                    value: osStatus.exceptionReason,
-                  ),
-              ],
-            ),
+            if (statusItems.isNotEmpty) generateSection(items: statusItems),
             ..._buildAvailableUpdateWidgets(context, lc, update, hasUpdate),
-            if (showTask) ...[
-              generateSection(title: lc.updateProgress, items: const []),
-              Padding(
-                padding: const EdgeInsets.only(bottom: infoSectionSpacing),
-                child: _buildTaskCard(context, task),
-              ),
-            ],
+            if (showTask) _buildTaskSection(context, task),
             generateSection(
               footer: widget.box.isAdminLogin ? null : lc.adminOnlyNote,
               last: true,

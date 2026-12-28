@@ -531,14 +531,14 @@ void main() {
         await useAppPaths(root);
         var checkCalls = 0;
         final bridge = FakeLazyCatBridge();
-        installLazyCatServiceMocks(
-          bridge,
-          onSystemUpdateCheck: () => checkCalls++,
-        );
+        installLazyCatServiceMocks(bridge);
         final manager = LazyCatRuntimeManager(bridge: bridge);
         final container = ProviderContainer(
           overrides: [
             lazyCatRuntimeManagerProvider.overrideWithValue(manager),
+            lazyCatJsonGetProvider.overrideWithValue(
+              fakeLazyCatJsonGet(onSystemUpdateCheck: () => checkCalls++),
+            ),
             isDeveloperBuildProvider.overrideWithValue(false),
           ],
         );

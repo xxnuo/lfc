@@ -314,10 +314,57 @@ class FakeLazyCatBridge implements LazyCatBridge {
   }
 }
 
-void installLazyCatServiceMocks(
-  FakeLazyCatBridge bridge, {
+LazyCatJsonGet fakeLazyCatJsonGet({
   void Function()? onSystemUpdateCheck,
+  String latestVersion = '1.1',
+  String latestBaseosVersion = '',
+  String changelog = 'Bug fixes',
+  int size = 104857600,
+  List<Map<String, dynamic>>? modules,
 }) {
+  return (Uri uri, Duration _) async {
+    if (uri.path == LazyCatSystemUpdateService.systemVersionPath) {
+      onSystemUpdateCheck?.call();
+      return <String, dynamic>{
+        'success': true,
+        'msg': '',
+        'data': <String, dynamic>{
+          'latestVersion': latestVersion,
+          'latestBaseosVersion': latestBaseosVersion,
+          'groupName': '',
+          'baseosSuffix': 'h-i11',
+        },
+      };
+    }
+    if (uri.path == LazyCatSystemUpdateService.systemVersionInfoPath) {
+      return <String, dynamic>{
+        'success': true,
+        'msg': '',
+        'data': <String, dynamic>{
+          'version': latestVersion,
+          'changelog': changelog,
+          'size': size,
+          'modules':
+              modules ??
+              <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'url': 'https://dl.example.test/lzc-os.tar.lz4',
+                  'size': size,
+                  'hash': 'abc123',
+                  'type': 'os',
+                },
+              ],
+        },
+      };
+    }
+    return const <String, dynamic>{
+      'success': true,
+      'data': <String, dynamic>{},
+    };
+  };
+}
+
+void installLazyCatServiceMocks(FakeLazyCatBridge bridge) {
   bridge.onShellApi = (method, payload) async {
     if (method == LazyCatShellApi.queryBoxListMethod) {
       return {
@@ -330,9 +377,14 @@ void installLazyCatServiceMocks(
       };
     }
     if (method == LazyCatShellApi.queryLzcServerMethod) {
-      return const {
+      final key = payload['key'];
+      return {
         'ok': true,
-        'response': {'server': 'hlogs.test'},
+        'response': {
+          'value': key == LazyCatSystemUpdateService.testflightServerKey
+              ? 'testflight.test'
+              : 'hlogs.test',
+        },
       };
     }
     if (method == LazyCatShellApi.uploadDebugInfoMethod) {
@@ -344,7 +396,7 @@ void installLazyCatServiceMocks(
     if (method == LazyCatShellApi.queryOsStatusMethod) {
       return const {
         'ok': true,
-        'response': {'status': 'Normal'},
+        'response': {'status': 'Normal', 'exceptionReason': 'Unknown'},
       };
     }
     if (method == LazyCatShellApi.boxServiceCallMethod) {
@@ -356,6 +408,21 @@ void installLazyCatServiceMocks(
         LazyCatAuthService.queryUserRoleMethod => const {
           'ok': true,
           'response': {'role': 'USER'},
+        },
+        LazyCatSystemUpdateService.upgraderGetInfoMethod => const {
+          'ok': true,
+          'response': {
+            'state': 'IDLE',
+            'bsid': 'bsid-1',
+            'currentVersion': '1.0',
+            'currentBaseosVersion': '0.1',
+          },
+        },
+        LazyCatSystemUpdateService.upgraderDownloadMethod ||
+        LazyCatSystemUpdateService.upgraderPauseMethod ||
+        LazyCatSystemUpdateService.upgraderInstallMethod => const {
+          'ok': true,
+          'response': <String, dynamic>{},
         },
         _ => const {'ok': true, 'response': <String, dynamic>{}},
       };
@@ -379,30 +446,11 @@ void installLazyCatServiceMocks(
           'response': {'statusCode': 200, 'body': <Object>[]},
         };
       }
-      if (path == LazyCatSystemUpdateService.checkPath) {
-        onSystemUpdateCheck?.call();
-        return const {
-          'ok': true,
-          'response': {
-            'statusCode': 200,
-            'body': {
-              'info': {'currentVersion': '1.0'},
-              'update': {'targetVersion': '1.1', 'updateOs': true},
-            },
-          },
-        };
-      }
-      if (path == LazyCatSystemUpdateService.installPath) {
-        return const {
-          'ok': true,
-          'response': {'statusCode': 202},
-        };
-      }
       return const {
         'ok': true,
         'response': {
           'statusCode': 200,
-          'body': {'success': true, 'enabled': true, 'currentVersion': '1.0'},
+          'body': {'success': true},
         },
       };
     }

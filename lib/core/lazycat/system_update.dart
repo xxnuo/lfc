@@ -1,436 +1,319 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'shell_api.dart';
+import 'system_update_types.dart';
 import 'types.dart';
 
-enum LazyCatOsStatusKind {
-  booting,
-  normal,
-  exception,
-  upgrading,
-  pending,
-  unknown;
+export 'system_update_types.dart'
+    show
+        LazyCatAvailableSystemUpdate,
+        LazyCatOsStatus,
+        LazyCatOsStatusKind,
+        LazyCatSystemUpdateCheckResult,
+        LazyCatSystemUpdateDownloadEntry,
+        LazyCatSystemUpdateInfo,
+        LazyCatSystemUpdateState,
+        LazyCatSystemUpdateTask;
 
-  static LazyCatOsStatusKind parse(Object? value) {
-    if (value == null) {
-      return LazyCatOsStatusKind.unknown;
+typedef LazyCatJsonGet =
+    Future<Map<String, dynamic>> Function(Uri uri, Duration timeout);
+
+Future<Map<String, dynamic>> defaultLazyCatJsonGet(
+  Uri uri,
+  Duration timeout,
+) async {
+  final client = HttpClient()..connectionTimeout = timeout;
+  try {
+    final request = await client.getUrl(uri).timeout(timeout);
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    final response = await request.close().timeout(timeout);
+    final body = await utf8.decoder.bind(response).join().timeout(timeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw LazyCatBridgeException(
+        'System update request GET ${uri.path} failed with HTTP ${response.statusCode}',
+        code: 'HTTP_${response.statusCode}',
+        details: body,
+      );
     }
-    final normalized = value.toString().trim().toUpperCase().replaceFirst(
-      'STATUS_',
-      '',
-    );
-    return switch (normalized) {
-      'BOOTING' || '0' => LazyCatOsStatusKind.booting,
-      'NORMAL' || '1' => LazyCatOsStatusKind.normal,
-      'EXCEPTION' || '2' => LazyCatOsStatusKind.exception,
-      'UPGRADING' || '3' => LazyCatOsStatusKind.upgrading,
-      'PENDING' || '4' => LazyCatOsStatusKind.pending,
-      _ => LazyCatOsStatusKind.unknown,
-    };
-  }
-}
-
-final class LazyCatOsStatus {
-  final LazyCatOsStatusKind status;
-  final String exceptionReason;
-
-  const LazyCatOsStatus({required this.status, this.exceptionReason = ''});
-
-  factory LazyCatOsStatus.fromJson(Map<String, dynamic> json) {
-    final rawReason = json['exceptionReason'] ?? json['exception_reason'];
-    return LazyCatOsStatus(
-      status: LazyCatOsStatusKind.parse(json['status']),
-      exceptionReason: rawReason == null ? '' : rawReason.toString(),
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return identical(this, other) ||
-        (other is LazyCatOsStatus &&
-            other.status == status &&
-            other.exceptionReason == exceptionReason);
-  }
-
-  @override
-  int get hashCode => Object.hash(status, exceptionReason);
-}
-
-enum LazyCatSystemUpdateState {
-  idle,
-  downloading,
-  paused,
-  downloaded,
-  installing,
-  error,
-  unknown;
-
-  static LazyCatSystemUpdateState parse(Object? value) {
-    if (value == null) {
-      return LazyCatSystemUpdateState.idle;
+    final trimmed = body.trim();
+    if (trimmed.isEmpty) {
+      return const <String, dynamic>{};
     }
-    final normalized = value.toString().trim().toUpperCase();
-    if (normalized.isEmpty) {
-      return LazyCatSystemUpdateState.idle;
+    final decoded = jsonDecode(trimmed);
+    if (decoded is Map) {
+      return decoded.cast<String, dynamic>();
     }
-    return switch (normalized) {
-      'IDLE' => LazyCatSystemUpdateState.idle,
-      'DOWNLOADING' => LazyCatSystemUpdateState.downloading,
-      'PAUSED' => LazyCatSystemUpdateState.paused,
-      'DOWNLOADED' => LazyCatSystemUpdateState.downloaded,
-      'INSTALLING' => LazyCatSystemUpdateState.installing,
-      'ERROR' => LazyCatSystemUpdateState.error,
-      _ => LazyCatSystemUpdateState.unknown,
-    };
-  }
-}
-
-final class LazyCatSystemUpdateTask {
-  final LazyCatSystemUpdateState state;
-  final String targetVersion;
-  final String targetBaseosVersion;
-  final int completedBytes;
-  final int totalBytes;
-  final String error;
-
-  const LazyCatSystemUpdateTask({
-    required this.state,
-    this.targetVersion = '',
-    this.targetBaseosVersion = '',
-    this.completedBytes = 0,
-    this.totalBytes = 0,
-    this.error = '',
-  });
-
-  factory LazyCatSystemUpdateTask.fromJson(Map<String, dynamic> json) {
-    return LazyCatSystemUpdateTask(
-      state: LazyCatSystemUpdateState.parse(json['state']),
-      targetVersion: _readString(
-        json,
-        'targetVersion',
-        altKey: 'target_version',
-      ),
-      targetBaseosVersion: _readString(
-        json,
-        'targetBaseosVersion',
-        altKey: 'target_baseos_version',
-      ),
-      completedBytes: _readInt(
-        json,
-        'completedBytes',
-        altKey: 'completed_bytes',
-      ),
-      totalBytes: _readInt(json, 'totalBytes', altKey: 'total_bytes'),
-      error: _readString(json, 'error'),
+    throw LazyCatBridgeException(
+      'Unexpected response format from ${uri.path}',
+      code: 'INVALID_RESPONSE',
+      details: body,
     );
+  } finally {
+    client.close(force: true);
   }
-
-  double? get progress {
-    if (totalBytes <= 0) {
-      return null;
-    }
-    return (completedBytes / totalBytes).clamp(0.0, 1.0);
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return identical(this, other) ||
-        (other is LazyCatSystemUpdateTask &&
-            other.state == state &&
-            other.targetVersion == targetVersion &&
-            other.targetBaseosVersion == targetBaseosVersion &&
-            other.completedBytes == completedBytes &&
-            other.totalBytes == totalBytes &&
-            other.error == error);
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    state,
-    targetVersion,
-    targetBaseosVersion,
-    completedBytes,
-    totalBytes,
-    error,
-  );
-}
-
-final class LazyCatSystemUpdateInfo {
-  final String currentVersion;
-  final String currentBaseosVersion;
-  final LazyCatSystemUpdateTask? task;
-
-  const LazyCatSystemUpdateInfo({
-    this.currentVersion = '',
-    this.currentBaseosVersion = '',
-    this.task,
-  });
-
-  factory LazyCatSystemUpdateInfo.fromJson(Map<String, dynamic> json) {
-    final rawTask = json['task'];
-    return LazyCatSystemUpdateInfo(
-      currentVersion: _readString(
-        json,
-        'currentVersion',
-        altKey: 'current_version',
-      ),
-      currentBaseosVersion: _readString(
-        json,
-        'currentBaseosVersion',
-        altKey: 'current_baseos_version',
-      ),
-      task: rawTask is Map
-          ? LazyCatSystemUpdateTask.fromJson(rawTask.cast<String, dynamic>())
-          : null,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return identical(this, other) ||
-        (other is LazyCatSystemUpdateInfo &&
-            other.currentVersion == currentVersion &&
-            other.currentBaseosVersion == currentBaseosVersion &&
-            other.task == task);
-  }
-
-  @override
-  int get hashCode => Object.hash(currentVersion, currentBaseosVersion, task);
-}
-
-final class LazyCatAvailableSystemUpdate {
-  final String targetVersion;
-  final String targetBaseosVersion;
-  final bool updateOs;
-  final bool updateBaseos;
-  final int totalBytes;
-  final String changelog;
-
-  const LazyCatAvailableSystemUpdate({
-    this.targetVersion = '',
-    this.targetBaseosVersion = '',
-    this.updateOs = false,
-    this.updateBaseos = false,
-    this.totalBytes = 0,
-    this.changelog = '',
-  });
-
-  factory LazyCatAvailableSystemUpdate.fromJson(Map<String, dynamic> json) {
-    return LazyCatAvailableSystemUpdate(
-      targetVersion: _readString(
-        json,
-        'targetVersion',
-        altKey: 'target_version',
-      ),
-      targetBaseosVersion: _readString(
-        json,
-        'targetBaseosVersion',
-        altKey: 'target_baseos_version',
-      ),
-      updateOs: _readBool(json, 'updateOs', altKey: 'update_os'),
-      updateBaseos: _readBool(json, 'updateBaseos', altKey: 'update_baseos'),
-      totalBytes: _readInt(json, 'totalBytes', altKey: 'total_bytes'),
-      changelog: _readString(json, 'changelog'),
-    );
-  }
-
-  bool get hasUpdate =>
-      updateOs ||
-      updateBaseos ||
-      targetVersion.isNotEmpty ||
-      targetBaseosVersion.isNotEmpty;
-
-  @override
-  bool operator ==(Object other) {
-    return identical(this, other) ||
-        (other is LazyCatAvailableSystemUpdate &&
-            other.targetVersion == targetVersion &&
-            other.targetBaseosVersion == targetBaseosVersion &&
-            other.updateOs == updateOs &&
-            other.updateBaseos == updateBaseos &&
-            other.totalBytes == totalBytes &&
-            other.changelog == changelog);
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    targetVersion,
-    targetBaseosVersion,
-    updateOs,
-    updateBaseos,
-    totalBytes,
-    changelog,
-  );
-}
-
-final class LazyCatSystemUpdateCheckResult {
-  final LazyCatSystemUpdateInfo info;
-  final LazyCatAvailableSystemUpdate? update;
-  final DateTime checkedAt;
-
-  LazyCatSystemUpdateCheckResult({
-    required this.info,
-    this.update,
-    DateTime? checkedAt,
-  }) : checkedAt = checkedAt ?? DateTime.now().toUtc();
-
-  factory LazyCatSystemUpdateCheckResult.fromJson(
-    Map<String, dynamic> json, {
-    DateTime? checkedAt,
-  }) {
-    final rawInfo = json['info'];
-    final rawUpdate = json['update'];
-    return LazyCatSystemUpdateCheckResult(
-      info: rawInfo is Map
-          ? LazyCatSystemUpdateInfo.fromJson(rawInfo.cast<String, dynamic>())
-          : LazyCatSystemUpdateInfo.fromJson(json),
-      update: rawUpdate is Map
-          ? LazyCatAvailableSystemUpdate.fromJson(
-              rawUpdate.cast<String, dynamic>(),
-            )
-          : null,
-      checkedAt: checkedAt,
-    );
-  }
-
-  bool get hasUpdate => update != null && update!.hasUpdate;
-
-  @override
-  bool operator ==(Object other) {
-    return identical(this, other) ||
-        (other is LazyCatSystemUpdateCheckResult &&
-            other.info == info &&
-            other.update == update &&
-            other.checkedAt == checkedAt);
-  }
-
-  @override
-  int get hashCode => Object.hash(info, update, checkedAt);
 }
 
 final class LazyCatSystemUpdateService {
-  static const infoPath = '/api/system-update/info';
-  static const checkPath = '/api/system-update/check';
-  static const downloadPath = '/api/system-update/download';
-  static const pausePath = '/api/system-update/pause';
-  static const installPath = '/api/system-update/install';
-  static const autoDownloadPath = '/api/system-update/auto-download';
+  static const daemonServiceName = 'cloud.lazycat.base.daemon';
+  static const upgraderGetInfoMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgraderService/GetInfo';
+  static const upgraderDownloadMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgraderService/Download';
+  static const upgraderPauseMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgraderService/PauseDownload';
+  static const upgraderInstallMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgraderService/Install';
+  static const driverGetInfoMethod =
+      '/cloud.lazycat.boxservice.daemon.DriverService/GetInfo';
+
+  static const legacyLocalMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgradeService/Local';
+  static const legacyProgressMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgradeService/Progress';
+  static const legacyUpdateStatusMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgradeService/GetUpdateStatus';
+  static const legacySelectMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgradeService/Select';
+  static const legacyStartMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgradeService/Start';
+  static const legacyPauseMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgradeService/Pause';
+  static const legacyStartUpgradeMethod =
+      '/cloud.lazycat.boxservice.daemon.OSUpgradeService/StartUpgrade';
+
+  static const testflightServerKey = 'testflight';
+  static const defaultTestflightHost = 'testflight.lazycat.cloud';
+  static const systemVersionPath = '/api/system/version';
+  static const systemVersionInfoPath = '/api/system/version-info';
 
   final LazyCatShellApi _shellApi;
+  final LazyCatJsonGet _httpGetJson;
 
-  const LazyCatSystemUpdateService(this._shellApi);
+  const LazyCatSystemUpdateService(
+    this._shellApi, {
+    LazyCatJsonGet httpGetJson = defaultLazyCatJsonGet,
+  }) : _httpGetJson = httpGetJson;
+
+  Future<String> resolveTestflightOrigin({
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    var host = '';
+    try {
+      host = (await _shellApi.queryLzcServer(
+        testflightServerKey,
+        timeout: timeout,
+      )).trim();
+    } catch (_) {}
+    if (host.isEmpty) {
+      host = defaultTestflightHost;
+    }
+    if (host.startsWith('http://') || host.startsWith('https://')) {
+      return host.endsWith('/') ? host.substring(0, host.length - 1) : host;
+    }
+    return 'https://$host';
+  }
 
   Future<LazyCatSystemUpdateInfo> getInfo(
     String boxId, {
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    final resp = await _request(
-      boxId: boxId,
-      method: 'GET',
-      path: infoPath,
-      timeout: timeout,
-    );
-    return LazyCatSystemUpdateInfo.fromJson(
-      resp.bodyAsMap ?? const <String, dynamic>{},
-    );
+    try {
+      final response = await _callDaemon(
+        boxId,
+        upgraderGetInfoMethod,
+        timeout: timeout,
+      );
+      return LazyCatSystemUpdateInfo.fromJson(response);
+    } on LazyCatBridgeException catch (error) {
+      if (!_isUnimplemented(error)) {
+        rethrow;
+      }
+      return _getLegacyInfo(boxId, timeout: timeout);
+    }
   }
 
   Future<LazyCatSystemUpdateCheckResult> checkUpdate(
     String boxId, {
+    String boxName = '',
+    String pcVersion = '',
     DateTime? now,
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    final resp = await _request(
-      boxId: boxId,
-      method: 'POST',
-      path: checkPath,
-      body: const <String, dynamic>{},
-      timeout: timeout,
+    final checkedAt = now ?? DateTime.now().toUtc();
+    final info = await getInfo(boxId, timeout: timeout);
+    var bsid = info.bsid.trim();
+    if (bsid.isEmpty) {
+      bsid = await _queryDriverBsid(boxId, timeout: timeout);
+    }
+
+    final origin = await resolveTestflightOrigin(timeout: timeout);
+    final versionUri = Uri.parse('$origin$systemVersionPath').replace(
+      queryParameters: <String, String>{
+        'bsid': bsid,
+        'currentVersion': info.currentVersion,
+        'currentBaseosVersion': info.currentBaseosVersion,
+        'pcVersion': pcVersion,
+        'boxName': boxName,
+      },
     );
-    return LazyCatSystemUpdateCheckResult.fromJson(
-      resp.bodyAsMap ?? const <String, dynamic>{},
-      checkedAt: now ?? DateTime.now().toUtc(),
+    final versionResp = await _httpGetJson(versionUri, timeout);
+    final versionData = _unwrapCloudData(versionResp, systemVersionPath);
+
+    final latestVersion = readUpdateString(
+      versionData,
+      'latestVersion',
+      altKey: 'latest_version',
+    );
+    final latestBaseosVersion = readUpdateString(
+      versionData,
+      'latestBaseosVersion',
+      altKey: 'latest_baseos_version',
+    );
+    final baseosSuffix = readUpdateString(
+      versionData,
+      'baseosSuffix',
+      altKey: 'baseos_suffix',
+    );
+    final groupName = readUpdateString(
+      versionData,
+      'groupName',
+      altKey: 'group_name',
+    );
+
+    final updateOs =
+        latestVersion.isNotEmpty && info.currentVersion != latestVersion;
+    final updateBaseos =
+        latestBaseosVersion.isNotEmpty &&
+        info.currentBaseosVersion != latestBaseosVersion;
+    if (!updateOs && !updateBaseos) {
+      return LazyCatSystemUpdateCheckResult(info: info, checkedAt: checkedAt);
+    }
+
+    final detailUri = Uri.parse('$origin$systemVersionInfoPath').replace(
+      queryParameters: <String, String>{
+        'bsid': bsid,
+        'version': latestVersion,
+        'baseosVersion': latestBaseosVersion,
+        'baseosSuffix': baseosSuffix,
+        'needUpdateOs': updateOs ? '1' : '0',
+        'needUpdateBaseos': updateBaseos ? '1' : '0',
+      },
+    );
+    final detailResp = await _httpGetJson(detailUri, timeout);
+    final detailData = _unwrapCloudData(detailResp, systemVersionInfoPath);
+    final rawModules = detailData['modules'];
+    final modules = rawModules is List
+        ? List<LazyCatSystemUpdateDownloadEntry>.unmodifiable(
+            rawModules.whereType<Map>().map(
+              (item) => LazyCatSystemUpdateDownloadEntry.fromJson(
+                item.cast<String, dynamic>(),
+              ),
+            ),
+          )
+        : const <LazyCatSystemUpdateDownloadEntry>[];
+    final declaredSize = readUpdateInt(detailData, 'size');
+    final totalBytes = declaredSize > 0
+        ? declaredSize
+        : modules.fold<int>(0, (sum, entry) => sum + entry.size);
+
+    return LazyCatSystemUpdateCheckResult(
+      info: info,
+      update: LazyCatAvailableSystemUpdate(
+        targetVersion: latestVersion,
+        targetBaseosVersion: latestBaseosVersion,
+        updateOs: updateOs,
+        updateBaseos: updateBaseos,
+        totalBytes: totalBytes,
+        changelog: readUpdateString(detailData, 'changelog'),
+        baseosSuffix: baseosSuffix,
+        groupName: groupName,
+        modules: modules,
+      ),
+      checkedAt: checkedAt,
     );
   }
 
   Future<LazyCatSystemUpdateInfo> startDownload(
     String boxId, {
+    LazyCatAvailableSystemUpdate? update,
+    String boxName = '',
+    String pcVersion = '',
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    final resp = await _request(
-      boxId: boxId,
-      method: 'POST',
-      path: downloadPath,
-      body: const <String, dynamic>{},
-      timeout: timeout,
-    );
-    return LazyCatSystemUpdateInfo.fromJson(
-      resp.bodyAsMap ?? const <String, dynamic>{},
-    );
+    var target = update;
+    if (target == null || !target.hasUpdate) {
+      final check = await checkUpdate(
+        boxId,
+        boxName: boxName,
+        pcVersion: pcVersion,
+        timeout: timeout,
+      );
+      target = check.update;
+    }
+    if (target == null || !target.hasUpdate) {
+      throw const LazyCatBridgeException(
+        'No system update available to download',
+        code: 'NO_UPDATE',
+      );
+    }
+    try {
+      await _callDaemon(
+        boxId,
+        upgraderDownloadMethod,
+        request: <String, dynamic>{
+          'version': target.targetVersion,
+          'baseosVersion': target.targetBaseosVersion,
+          'entries': target.modules
+              .map((entry) => entry.toProtoJson())
+              .toList(),
+        },
+        timeout: timeout,
+      );
+    } on LazyCatBridgeException catch (error) {
+      if (!_isUnimplemented(error)) {
+        rethrow;
+      }
+      await _callDaemon(
+        boxId,
+        legacySelectMethod,
+        request: <String, dynamic>{'version': target.targetVersion},
+        timeout: timeout,
+      );
+      await _callDaemon(boxId, legacyStartMethod, timeout: timeout);
+    }
+    return getInfo(boxId, timeout: timeout);
   }
 
   Future<LazyCatSystemUpdateInfo> pauseDownload(
     String boxId, {
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    final resp = await _request(
-      boxId: boxId,
-      method: 'POST',
-      path: pausePath,
-      body: const <String, dynamic>{},
-      timeout: timeout,
-    );
-    return LazyCatSystemUpdateInfo.fromJson(
-      resp.bodyAsMap ?? const <String, dynamic>{},
-    );
+    try {
+      await _callDaemon(boxId, upgraderPauseMethod, timeout: timeout);
+    } on LazyCatBridgeException catch (error) {
+      if (!_isUnimplemented(error)) {
+        rethrow;
+      }
+      await _callDaemon(boxId, legacyPauseMethod, timeout: timeout);
+    }
+    return getInfo(boxId, timeout: timeout);
   }
 
   Future<LazyCatSystemUpdateInfo?> installUpdate(
     String boxId, {
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    final resp = await _request(
-      boxId: boxId,
-      method: 'POST',
-      path: installPath,
-      body: const <String, dynamic>{},
-      timeout: timeout,
-    );
-    final map = resp.bodyAsMap;
-    if (map == null || map.isEmpty) {
-      return null;
+    try {
+      await _callDaemon(boxId, upgraderInstallMethod, timeout: timeout);
+    } on LazyCatBridgeException catch (error) {
+      if (!_isUnimplemented(error)) {
+        rethrow;
+      }
+      await _callDaemon(boxId, legacyStartUpgradeMethod, timeout: timeout);
     }
-    return LazyCatSystemUpdateInfo.fromJson(map);
-  }
-
-  Future<bool> getAutoDownload(
-    String boxId, {
-    Duration timeout = const Duration(seconds: 30),
-  }) async {
-    final resp = await _request(
-      boxId: boxId,
-      method: 'GET',
-      path: autoDownloadPath,
-      timeout: timeout,
-    );
-    return _readBool(resp.bodyAsMap ?? const <String, dynamic>{}, 'enabled');
-  }
-
-  Future<bool> setAutoDownload(
-    String boxId,
-    bool enabled, {
-    Duration timeout = const Duration(seconds: 30),
-  }) async {
-    final resp = await _request(
-      boxId: boxId,
-      method: 'PUT',
-      path: autoDownloadPath,
-      body: <String, dynamic>{'enabled': enabled},
-      timeout: timeout,
-    );
-    final map = resp.bodyAsMap;
-    if (map == null || !map.containsKey('enabled')) {
-      return enabled;
-    }
-    return _readBool(map, 'enabled');
+    return null;
   }
 
   Future<LazyCatOsStatus> queryOsStatus(
@@ -441,68 +324,119 @@ final class LazyCatSystemUpdateService {
     return LazyCatOsStatus.fromJson(response);
   }
 
-  Future<LazyCatBoxHttpResponse> _request({
-    required String boxId,
-    required String method,
-    required String path,
-    Object? body,
+  Future<Map<String, dynamic>> _callDaemon(
+    String boxId,
+    String method, {
+    Map<String, dynamic> request = const <String, dynamic>{},
     required Duration timeout,
-  }) async {
-    final resp = await _shellApi.requestBoxHttp(
+  }) {
+    return _shellApi.callBoxService(
       boxId: boxId,
-      target: 'box_domain',
+      serviceName: daemonServiceName,
       method: method,
-      path: path,
-      body: body,
+      request: request,
       timeout: timeout,
     );
-    if (!resp.isSuccess) {
+  }
+
+  Future<String> _queryDriverBsid(
+    String boxId, {
+    required Duration timeout,
+  }) async {
+    try {
+      final response = await _callDaemon(
+        boxId,
+        driverGetInfoMethod,
+        timeout: timeout,
+      );
+      return readUpdateString(response, 'bsid').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<LazyCatSystemUpdateInfo> _getLegacyInfo(
+    String boxId, {
+    required Duration timeout,
+  }) async {
+    final local = await _callDaemon(boxId, legacyLocalMethod, timeout: timeout);
+    final progress = await _callDaemon(
+      boxId,
+      legacyProgressMethod,
+      timeout: timeout,
+    );
+    var installing = false;
+    try {
+      final status = await _callDaemon(
+        boxId,
+        legacyUpdateStatusMethod,
+        timeout: timeout,
+      );
+      installing = readUpdateBool(status, 'installing');
+    } catch (_) {}
+
+    final state = installing
+        ? LazyCatSystemUpdateState.installing
+        : _parseLegacyDownloaderStatus(progress['status']);
+    final version = readUpdateString(progress, 'version');
+    final complete = readUpdateInt(progress, 'complete');
+    final total = readUpdateInt(progress, 'total');
+    final error = readUpdateString(progress, 'error');
+
+    return LazyCatSystemUpdateInfo(
+      currentVersion: readUpdateString(local, 'version'),
+      task:
+          state == LazyCatSystemUpdateState.idle &&
+              version.isEmpty &&
+              error.isEmpty
+          ? null
+          : LazyCatSystemUpdateTask(
+              state: state,
+              targetVersion: version,
+              completedBytes: complete,
+              totalBytes: total,
+              error: error,
+            ),
+    );
+  }
+
+  LazyCatSystemUpdateState _parseLegacyDownloaderStatus(Object? raw) {
+    final normalized = raw?.toString().trim().toLowerCase() ?? '';
+    return switch (normalized) {
+      'idle' || '0' || '' => LazyCatSystemUpdateState.idle,
+      'downloading' || '1' => LazyCatSystemUpdateState.downloading,
+      'paused' || '2' => LazyCatSystemUpdateState.paused,
+      'completed' || '3' => LazyCatSystemUpdateState.downloaded,
+      'error' || '4' => LazyCatSystemUpdateState.error,
+      _ => LazyCatSystemUpdateState.unknown,
+    };
+  }
+
+  bool _isUnimplemented(LazyCatBridgeException error) {
+    final code = (error.code ?? '').toLowerCase();
+    final msg = error.message.toLowerCase();
+    return code.contains('unimplemented') ||
+        msg.contains('unimplemented') ||
+        msg.contains('unknown service') ||
+        msg.contains('method not found');
+  }
+
+  Map<String, dynamic> _unwrapCloudData(
+    Map<String, dynamic> envelope,
+    String path,
+  ) {
+    if (envelope['success'] == false) {
+      final msg = readUpdateString(envelope, 'msg', altKey: 'message');
       throw LazyCatBridgeException(
-        'System update request $method $path failed with HTTP ${resp.statusCode}',
-        code: 'HTTP_${resp.statusCode}',
-        details: resp.body ?? resp.bodyText,
+        msg.isNotEmpty ? msg : 'System update API $path returned failure',
+        code: 'CLOUD_API_ERROR',
+        details: envelope,
       );
     }
-    return resp;
+    final data = envelope['data'];
+    if (data is Map) {
+      return data.cast<String, dynamic>();
+    }
+    return envelope;
   }
-}
-
-String _readString(Map<String, dynamic> json, String key, {String? altKey}) {
-  final value = json.containsKey(key)
-      ? json[key]
-      : (altKey != null ? json[altKey] : null);
-  return value == null ? '' : value.toString();
-}
-
-int _readInt(Map<String, dynamic> json, String key, {String? altKey}) {
-  final value = json.containsKey(key)
-      ? json[key]
-      : (altKey != null ? json[altKey] : null);
-  if (value is int) {
-    return value;
-  }
-  if (value is num) {
-    return value.toInt();
-  }
-  if (value is String) {
-    return int.tryParse(value) ?? 0;
-  }
-  return 0;
-}
-
-bool _readBool(Map<String, dynamic> json, String key, {String? altKey}) {
-  final value = json.containsKey(key)
-      ? json[key]
-      : (altKey != null ? json[altKey] : null);
-  if (value is bool) {
-    return value;
-  }
-  if (value is num) {
-    return value != 0;
-  }
-  if (value is String) {
-    final lower = value.trim().toLowerCase();
-    return lower == 'true' || lower == '1';
-  }
-  return false;
 }

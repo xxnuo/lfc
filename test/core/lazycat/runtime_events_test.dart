@@ -163,6 +163,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             lazyCatRuntimeManagerProvider.overrideWithValue(manager),
+            lazyCatJsonGetProvider.overrideWithValue(fakeLazyCatJsonGet()),
             isDeveloperBuildProvider.overrideWithValue(false),
           ],
         );
@@ -189,8 +190,6 @@ void main() {
         );
         expect((await action.pauseBoxSystemUpdate('b1')).currentVersion, '1.0');
         expect(await action.installBoxSystemUpdate('b1'), isNull);
-        expect(await action.getBoxAutoDownload('b1'), isTrue);
-        expect(await action.setBoxAutoDownload('b1', false), isTrue);
         expect(
           (await action.queryBoxOsStatus('b1')).status,
           LazyCatOsStatusKind.normal,
@@ -231,14 +230,14 @@ void main() {
         await useAppPaths(root);
         var checkCalls = 0;
         final bridge = FakeLazyCatBridge();
-        installLazyCatServiceMocks(
-          bridge,
-          onSystemUpdateCheck: () => checkCalls++,
-        );
+        installLazyCatServiceMocks(bridge);
         final manager = LazyCatRuntimeManager(bridge: bridge);
         final container = ProviderContainer(
           overrides: [
             lazyCatRuntimeManagerProvider.overrideWithValue(manager),
+            lazyCatJsonGetProvider.overrideWithValue(
+              fakeLazyCatJsonGet(onSystemUpdateCheck: () => checkCalls++),
+            ),
             isDeveloperBuildProvider.overrideWithValue(false),
             lazyCatSettingProvider.overrideWithBuild(
               (_, _) => const LazyCat(enable: true),

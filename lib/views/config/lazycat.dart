@@ -323,7 +323,7 @@ class _StatusSection extends ConsumerWidget {
         ? context.colorScheme.primary
         : context.colorScheme.warning;
     return ListItem(
-      leading: GlyphIcon(AppGlyphs.info, color: tone),
+      leading: const GlyphIcon(AppGlyphs.info),
       title: Text(
         coexisting ? lc.coexistModeTitle : lc.externalClientTitle,
         style: AppTextStyle.body.of(context).copyWith(color: tone),
@@ -341,12 +341,18 @@ class _ActiveTfaSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final lc = LazyCatL10n.of(context);
+    final insets = context.listInsets;
+    final rowPadding = EdgeInsetsDirectional.only(
+      start: insets.leading,
+      end: insets.trailing - MinIconButtonTheme.edgeInsetOf(context),
+    );
     return generateSection(
       title: lc.tfaActiveCodesTitle,
       items: [
         for (final prompt in prompts)
           ListItem(
             key: ValueKey('tfa-${prompt.dialogId}'),
+            padding: rowPadding,
             leading: const GlyphIcon(AppGlyphs.key),
             title: Text(
               formatLazyCatTfaCode(prompt.tfaCode),
@@ -362,16 +368,18 @@ class _ActiveTfaSection extends ConsumerWidget {
               spacing: infoSectionContentGap,
               children: [
                 const GlyphIcon(AppGlyphs.copy, size: listBadgeGlyphSize),
-                IconButton(
-                  tooltip: lc.dismiss,
-                  onPressed: () {
-                    ref
-                        .read(lazyCatActionProvider.notifier)
-                        .dismissTfaPrompt(prompt.dialogId);
-                  },
-                  icon: const GlyphIcon(
-                    AppGlyphs.close,
-                    size: listBadgeGlyphSize,
+                MinIconButtonTheme(
+                  child: IconButton(
+                    tooltip: lc.dismiss,
+                    onPressed: () {
+                      ref
+                          .read(lazyCatActionProvider.notifier)
+                          .dismissTfaPrompt(prompt.dialogId);
+                    },
+                    icon: const GlyphIcon(
+                      AppGlyphs.close,
+                      size: listBadgeGlyphSize,
+                    ),
                   ),
                 ),
               ],
@@ -399,6 +407,7 @@ class _QuickActionsSection extends ConsumerWidget {
     return generateSection(
       items: [
         ListItem(
+          padding: ListItem.chevronPaddingOf(context),
           leading: const GlyphIcon(AppGlyphs.send),
           title: Text(lc.messagesCenter),
           trailing: Row(
@@ -416,6 +425,7 @@ class _QuickActionsSection extends ConsumerWidget {
           onTap: () => unawaited(onOpenMessages()),
         ),
         ListItem(
+          padding: ListItem.chevronPaddingOf(context),
           leading: const GlyphIcon(AppGlyphs.upload),
           title: Text(lc.uploadLogs),
           trailing: const GlyphIcon(AppGlyphs.chevronForward),
@@ -473,6 +483,7 @@ class _BoxItem extends ConsumerWidget {
       if (box.loginUser.isNotEmpty) box.loginUser,
     ];
     return ListItem(
+      padding: ListItem.chevronPaddingOf(context),
       leading: const GlyphIcon(AppGlyphs.computer),
       title: Row(
         spacing: infoSectionContentGap,
@@ -564,6 +575,7 @@ class _TargetsSection extends ConsumerWidget {
       last: true,
       items: [
         ListItem(
+          padding: ListItem.chevronPaddingOf(context),
           leading: const GlyphIcon(AppGlyphs.edit),
           title: Text(lc.customTargets),
           subtitle: Text(customAll.isEmpty ? l.none : customAll.join(', ')),

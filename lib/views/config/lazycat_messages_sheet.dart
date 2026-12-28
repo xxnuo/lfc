@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -219,11 +220,18 @@ class _LazyCatMessagesSheetState extends ConsumerState<LazyCatMessagesSheet> {
 
   Widget _buildTfaItem(BuildContext context, _TfaDisplayItem item) {
     final lc = LazyCatL10n.of(context);
+    final insets = context.listInsets;
     final subtitleParts = <String>[
       if (item.boxName.isNotEmpty) item.boxName,
       if (item.deviceDetail.isNotEmpty) item.deviceDetail,
     ];
     return ListItem(
+      padding: item.dialogId == null
+          ? null
+          : EdgeInsetsDirectional.only(
+              start: insets.leading,
+              end: insets.trailing - MinIconButtonTheme.edgeInsetOf(context),
+            ),
       leading: const GlyphIcon(AppGlyphs.key),
       title: Text(
         formatLazyCatTfaCode(item.code),
@@ -236,14 +244,19 @@ class _LazyCatMessagesSheetState extends ConsumerState<LazyCatMessagesSheet> {
         children: [
           const GlyphIcon(AppGlyphs.copy, size: listBadgeGlyphSize),
           if (item.dialogId != null)
-            IconButton(
-              tooltip: lc.dismiss,
-              onPressed: () {
-                ref
-                    .read(lazyCatActionProvider.notifier)
-                    .dismissTfaPrompt(item.dialogId!);
-              },
-              icon: const GlyphIcon(AppGlyphs.close, size: listBadgeGlyphSize),
+            MinIconButtonTheme(
+              child: IconButton(
+                tooltip: lc.dismiss,
+                onPressed: () {
+                  ref
+                      .read(lazyCatActionProvider.notifier)
+                      .dismissTfaPrompt(item.dialogId!);
+                },
+                icon: const GlyphIcon(
+                  AppGlyphs.close,
+                  size: listBadgeGlyphSize,
+                ),
+              ),
             ),
         ],
       ),
@@ -252,81 +265,113 @@ class _LazyCatMessagesSheetState extends ConsumerState<LazyCatMessagesSheet> {
   }
 
   Widget _buildMessageActions(
+    BuildContext context,
     LazyCatMessage msg,
     LazyCatMessagesSnapshot snapshot,
     LazyCatL10n lc,
     bool busy,
   ) {
-    return Wrap(
-      spacing: infoSectionContentGap,
-      runSpacing: infoSectionContentGap,
-      children: [
-        if (msg.canApproveNoTrustDevice) ...[
-          FilledButton(
-            onPressed: busy
-                ? null
-                : () => unawaited(
-                    _runMessageAction(
-                      msg,
-                      () => ref
-                          .read(lazyCatActionProvider.notifier)
-                          .handleNoTrustDevice(msg.boxId, msg.id, accept: true),
+    final colorScheme = context.colorScheme;
+    const sectionPadding = EdgeInsets.symmetric(
+      horizontal: TonalButtonTheme.filledHorizontalPadding,
+    );
+    final primaryStyle = ButtonStyle.from(
+      minimumSize: const Size(0, 36),
+      padding: sectionPadding,
+      tapTargetSize: TapTargetSize.shrinkWrap,
+    );
+    final destructiveStyle = ButtonStyle.from(
+      backgroundColor: colorScheme.errorContainer,
+      foregroundColor: colorScheme.onErrorContainer,
+      minimumSize: const Size(0, 36),
+      padding: sectionPadding,
+      tapTargetSize: TapTargetSize.shrinkWrap,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Wrap(
+        spacing: infoSectionContentGap,
+        runSpacing: infoSectionContentGap,
+        children: [
+          if (msg.canApproveNoTrustDevice) ...[
+            ElasticPress(
+              enabled: !busy,
+              child: FilledButton(
+                style: primaryStyle,
+                onPressed: busy
+                    ? null
+                    : () => unawaited(
+                        _runMessageAction(
+                          msg,
+                          () => ref
+                              .read(lazyCatActionProvider.notifier)
+                              .handleNoTrustDevice(
+                                msg.boxId,
+                                msg.id,
+                                accept: true,
+                              ),
+                        ),
+                      ),
+                child: Text(lc.approve),
+              ),
+            ),
+            TonalButton(
+              size: TonalButtonSize.section,
+              label: lc.reject,
+              onPressed: busy
+                  ? null
+                  : () => unawaited(
+                      _runMessageAction(
+                        msg,
+                        () => ref
+                            .read(lazyCatActionProvider.notifier)
+                            .handleNoTrustDevice(
+                              msg.boxId,
+                              msg.id,
+                              accept: false,
+                            ),
+                      ),
                     ),
-                  ),
-            child: Text(lc.approve),
-          ),
-          TonalButton(
-            size: TonalButtonSize.section,
-            label: lc.reject,
-            onPressed: busy
-                ? null
-                : () => unawaited(
-                    _runMessageAction(
-                      msg,
-                      () => ref
-                          .read(lazyCatActionProvider.notifier)
-                          .handleNoTrustDevice(
-                            msg.boxId,
-                            msg.id,
-                            accept: false,
-                          ),
+            ),
+          ] else if (snapshot.supportsMarkRead && msg.isUnread)
+            TonalButton(
+              size: TonalButtonSize.section,
+              label: lc.markAsRead,
+              onPressed: busy
+                  ? null
+                  : () => unawaited(
+                      _runMessageAction(
+                        msg,
+                        () => ref
+                            .read(lazyCatActionProvider.notifier)
+                            .markMessageRead(msg.boxId, msg.id),
+                      ),
                     ),
-                  ),
-          ),
-        ] else if (snapshot.supportsMarkRead && msg.isUnread)
-          TonalButton(
-            size: TonalButtonSize.section,
-            label: lc.markAsRead,
-            onPressed: busy
-                ? null
-                : () => unawaited(
-                    _runMessageAction(
-                      msg,
-                      () => ref
-                          .read(lazyCatActionProvider.notifier)
-                          .markMessageRead(msg.boxId, msg.id),
-                    ),
-                  ),
-          ),
-        if (snapshot.supportsDelete)
-          TextButton(
-            onPressed: busy
-                ? null
-                : () => unawaited(
-                    _runMessageAction(
-                      msg,
-                      () => ref
-                          .read(lazyCatActionProvider.notifier)
-                          .deleteMessage(
-                            msg.boxId,
-                            msg.id,
-                            wasUnread: msg.isUnread,
-                          ),
-                    ),
-                  ),
-            child: Text(lc.messageDelete),
-          ),
-      ],
+            ),
+          if (snapshot.supportsDelete)
+            ElasticPress(
+              enabled: !busy,
+              child: FilledButton(
+                style: destructiveStyle,
+                onPressed: busy
+                    ? null
+                    : () => unawaited(
+                        _runMessageAction(
+                          msg,
+                          () => ref
+                              .read(lazyCatActionProvider.notifier)
+                              .deleteMessage(
+                                msg.boxId,
+                                msg.id,
+                                wasUnread: msg.isUnread,
+                              ),
+                        ),
+                      ),
+                child: Text(lc.messageDelete),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -345,44 +390,43 @@ class _LazyCatMessagesSheetState extends ConsumerState<LazyCatMessagesSheet> {
         msg.canApproveNoTrustDevice ||
         (snapshot.supportsMarkRead && msg.isUnread) ||
         snapshot.supportsDelete;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: context.listInsets.margin),
-      child: Card(
-        shape: AppShape.all(AppCorner.lg),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: infoSectionContentGap,
-            children: [
-              Row(
-                spacing: infoSectionContentGap,
-                children: [
-                  Expanded(
-                    child: Text(
-                      msg.title.isNotEmpty ? msg.title : lc.messagesCenter,
-                      style: AppTextStyle.subheadline.of(
-                        context,
-                        emphasized: true,
-                      ),
+    return Card(
+      inert: true,
+      shape: AppShape.all(AppCorner.listGroup),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: infoSectionContentGap,
+          children: [
+            Row(
+              spacing: infoSectionContentGap,
+              children: [
+                Expanded(
+                  child: Text(
+                    msg.title.isNotEmpty ? msg.title : lc.messagesCenter,
+                    style: AppTextStyle.subheadline.of(
+                      context,
+                      emphasized: true,
                     ),
                   ),
-                  if (msg.isUnread)
-                    RecordLabel(label: lc.unread, tone: RecordTone.warning),
-                ],
-              ),
-              if (msg.content.isNotEmpty)
-                Text(msg.content, style: AppTextStyle.body.of(context)),
-              if (metaParts.isNotEmpty)
-                Text(
-                  metaParts.join(' · '),
-                  style: AppTextStyle.footnote
-                      .of(context)
-                      .copyWith(color: context.colorScheme.onSurfaceVariant),
                 ),
-              if (hasActions) _buildMessageActions(msg, snapshot, lc, busy),
-            ],
-          ),
+                if (msg.isUnread)
+                  RecordLabel(label: lc.unread, tone: RecordTone.warning),
+              ],
+            ),
+            if (msg.content.isNotEmpty)
+              Text(msg.content, style: AppTextStyle.body.of(context)),
+            if (metaParts.isNotEmpty)
+              Text(
+                metaParts.join(' · '),
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: context.colorScheme.onSurfaceVariant),
+              ),
+            if (hasActions)
+              _buildMessageActions(context, msg, snapshot, lc, busy),
+          ],
         ),
       ),
     );
@@ -424,17 +468,14 @@ class _LazyCatMessagesSheetState extends ConsumerState<LazyCatMessagesSheet> {
         isLoading: _loading && snapshot == null && tfaItems.isEmpty,
         child: SectionsView(
           bottom: context.listInsets.margin,
+          banner: ErrorBanner(message: _error),
           children: [
-            if (_error != null)
+            if (_error != null && snapshot == null)
               generateSection(
                 items: [
                   ListItem(
-                    leading: GlyphIcon(
-                      AppGlyphs.error,
-                      color: context.colorScheme.error,
-                    ),
-                    title: Text(_error!),
-                    trailing: Text(lc.retry, style: context.listValueStyle),
+                    leading: const GlyphIcon(AppGlyphs.refresh),
+                    title: Text(lc.retry),
                     onTap: () => unawaited(_load()),
                   ),
                 ],
@@ -453,11 +494,19 @@ class _LazyCatMessagesSheetState extends ConsumerState<LazyCatMessagesSheet> {
                 items: [ListItem(title: Text(lc.noMessages))],
               )
             else ...[
-              generateSection(title: lc.messagesSection, items: const []),
-              for (final msg in snapshot.messages)
+              ListHeader(title: lc.messagesSection),
+              for (var i = 0; i < snapshot.messages.length; i++)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: infoSectionContentGap),
-                  child: _buildMessageCard(context, msg, snapshot),
+                  padding: EdgeInsets.only(
+                    bottom: i == snapshot.messages.length - 1
+                        ? 0
+                        : infoSectionContentGap,
+                  ),
+                  child: _buildMessageCard(
+                    context,
+                    snapshot.messages[i],
+                    snapshot,
+                  ),
                 ),
             ],
           ],

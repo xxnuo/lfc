@@ -4,6 +4,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/state.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -12,6 +13,10 @@ import 'config.dart';
 import 'core.dart';
 
 part 'generated/lazycat.g.dart';
+
+final lazyCatJsonGetProvider = Provider<LazyCatJsonGet>(
+  (_) => defaultLazyCatJsonGet,
+);
 
 @Riverpod(keepAlive: true)
 LazyCatRuntimeManager lazyCatRuntimeManager(Ref ref) {
@@ -195,8 +200,10 @@ class LazyCatAction extends _$LazyCatAction {
   LazyCatMessageService get _messageService =>
       LazyCatMessageService(_requireManager().shellApi);
 
-  LazyCatSystemUpdateService get _updateService =>
-      LazyCatSystemUpdateService(_requireManager().shellApi);
+  LazyCatSystemUpdateService get _updateService => LazyCatSystemUpdateService(
+    _requireManager().shellApi,
+    httpGetJson: ref.read(lazyCatJsonGetProvider),
+  );
 
   LazyCatLogUploadService get _logUploadService =>
       LazyCatLogUploadService(_requireManager().shellApi);
@@ -505,6 +512,16 @@ class LazyCatAction extends _$LazyCatAction {
     _activeManager()?.dismissTfaPrompt(dialogId);
   }
 
+  String _boxNameFor(String boxId) {
+    final boxes = ref.read(lazyCatRuntimeProvider).boxes;
+    for (final box in boxes) {
+      if (box.boxId == boxId || box.identityKey == boxId) {
+        return box.boxName;
+      }
+    }
+    return '';
+  }
+
   Future<LazyCatSystemUpdateCheckResult> checkBoxSystemUpdate(
     String boxId, {
     bool force = false,
@@ -519,7 +536,12 @@ class LazyCatAction extends _$LazyCatAction {
         return cached;
       }
     }
-    final result = await _updateService.checkUpdate(boxId, now: effectiveNow);
+    final result = await _updateService.checkUpdate(
+      boxId,
+      boxName: _boxNameFor(boxId),
+      pcVersion: _readAppVersion(),
+      now: effectiveNow,
+    );
     ref.read(lazyCatUpdateStatesProvider.notifier).setResult(boxId, result);
     return result;
   }
@@ -530,8 +552,18 @@ class LazyCatAction extends _$LazyCatAction {
     return info;
   }
 
-  Future<LazyCatSystemUpdateInfo> downloadBoxSystemUpdate(String boxId) async {
-    final info = await _updateService.startDownload(boxId);
+  Future<LazyCatSystemUpdateInfo> downloadBoxSystemUpdate(
+    String boxId, {
+    LazyCatAvailableSystemUpdate? update,
+  }) async {
+    final resolvedUpdate =
+        update ?? ref.read(lazyCatUpdateStatesProvider)[boxId]?.update;
+    final info = await _updateService.startDownload(
+      boxId,
+      update: resolvedUpdate,
+      boxName: _boxNameFor(boxId),
+      pcVersion: _readAppVersion(),
+    );
     ref.read(lazyCatUpdateStatesProvider.notifier).updateInfo(boxId, info);
     return info;
   }
@@ -548,14 +580,6 @@ class LazyCatAction extends _$LazyCatAction {
       ref.read(lazyCatUpdateStatesProvider.notifier).updateInfo(boxId, info);
     }
     return info;
-  }
-
-  Future<bool> getBoxAutoDownload(String boxId) {
-    return _updateService.getAutoDownload(boxId);
-  }
-
-  Future<bool> setBoxAutoDownload(String boxId, bool enabled) {
-    return _updateService.setAutoDownload(boxId, enabled);
   }
 
   Future<LazyCatOsStatus> queryBoxOsStatus(String boxId) {
