@@ -28,35 +28,49 @@ Future<void> _writeRelease(String directory) async {
   for (final row in rows.cast<YamlMap>()) {
     final os = ReleaseOs.values.byName(row['platform'] as String);
     final rowArch = row['arch'] as String?;
-    final androidArches = os == ReleaseOs.android && rowArch != null
-        ? [ReleaseArch.values.byName(rowArch)]
-        : const [ReleaseArch.arm64, ReleaseArch.armv7, ReleaseArch.amd64];
-    final context = PackageContext(
-      root: Directory.current.path,
-      os: os,
-      arch: os == ReleaseOs.android
-          ? (rowArch != null
-                ? ReleaseArch.values.byName(rowArch)
-                : ReleaseArch.universal)
-          : ReleaseArch.values.byName(rowArch!),
-      version: _version,
-      channel: 'stable',
-      commit: 'c' * 40,
-      pubspecVersion: '$_version+1',
-      description: '',
-      outputDirectory: directory,
-    );
-    for (final target in package.defaultTargets[os]!) {
-      final plan = package.planTarget(
-        context,
-        target,
-        androidArches: androidArches,
+    final rowArches = (row['arches'] as String?)
+        ?.split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .map(ReleaseArch.values.byName)
+        .toList();
+    final arches = rowArches != null && rowArches.isNotEmpty
+        ? rowArches
+        : [
+            if (os == ReleaseOs.android)
+              rowArch != null
+                  ? ReleaseArch.values.byName(rowArch)
+                  : ReleaseArch.universal
+            else
+              ReleaseArch.values.byName(rowArch!),
+          ];
+    for (final arch in arches) {
+      final androidArches =
+          os == ReleaseOs.android && arch != ReleaseArch.universal
+          ? [arch]
+          : const [ReleaseArch.arm64, ReleaseArch.armv7, ReleaseArch.amd64];
+      final context = PackageContext(
+        root: Directory.current.path,
+        os: os,
+        arch: arch,
+        version: _version,
+        channel: 'stable',
+        commit: 'c' * 40,
+        pubspecVersion: '$_version+1',
+        description: '',
+        outputDirectory: directory,
       );
-      for (final artifact in plan.artifacts) {
-        File(
-          context.outputPath(artifact.name),
-        ).writeAsStringSync(artifact.name);
-        entries.add(await describeArtifact(context, artifact));
+      for (final target in package.defaultTargets[os]!) {
+        final plan = package.planTarget(
+          context,
+          target,
+          androidArches: androidArches,
+        );
+        for (final artifact in plan.artifacts) {
+          File(
+            context.outputPath(artifact.name),
+          ).writeAsStringSync(artifact.name);
+          entries.add(await describeArtifact(context, artifact));
+        }
       }
     }
   }

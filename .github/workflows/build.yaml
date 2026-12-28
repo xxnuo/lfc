@@ -142,7 +142,7 @@ jobs:
             os: windows-2022
             flutter-channel: master
           - platform: macos
-            os: macos-15
+            os: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -501,11 +501,8 @@ jobs:
             os: ubuntu-22.04
             arch: amd64
           - platform: macos
-            os: macos-15
-            arch: amd64
-          - platform: macos
-            os: macos-15
-            arch: arm64
+            os: macos-latest
+            arches: 'arm64 amd64'
           - platform: windows
             os: windows-11-arm
             arch: arm64
@@ -534,7 +531,7 @@ jobs:
         if: matrix.platform != 'android'
         uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.platform }}-${{ matrix.arch }}
+          key: release-${{ matrix.platform }}-${{ matrix.arch || 'all' }}
           workspaces: |
             concord
             services/helper
@@ -631,14 +628,10 @@ jobs:
           flutter --version
           flutter pub get
 
-      # See .agents/flutter-upgrade.md before bumping FLUTTER_VERSION.
-      - name: Disable Impeller on Intel macOS
-        if: matrix.platform == 'macos' && matrix.arch == 'amd64'
-        run: plutil -replace FLTEnableImpeller -bool NO macos/Runner/Info.plist
-
       - *fetch-ca
 
       - name: Fetch lzc-bridge binary
+        if: matrix.platform != 'macos'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.LZC_BRIDGE_TOKEN }}
@@ -649,10 +642,11 @@ jobs:
         run: bash tool/ci/fetch_lzc_bridge.sh
 
       - name: Setup
+        if: matrix.platform != 'macos'
         env:
           ANDROID_NDK_HOME: ${{ steps.build-ndk.outputs.ndk-path }}
         # `dart run` first runs every build hook for this runner, Linux GTK and the Go core included; the packager builds them for the target itself.
-        run: dart tool/package.dart ${{ matrix.platform }} ${{ (matrix.platform == 'macos' || matrix.platform == 'android') && format('--arch {0}', matrix.arch) || '' }} ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
+        run: dart tool/package.dart ${{ matrix.platform }} ${{ matrix.platform == 'android' && format('--arch {0}', matrix.arch) || '' }} ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
 
       - name: Check Core binary size (Linux amd64)
         if: matrix.platform == 'linux' && matrix.arch == 'amd64'
@@ -662,16 +656,89 @@ jobs:
           cargo run -p xtask -- check-size "../.dart_tool/setup_build_cache/dist/linux-x64/$core_file" 40000000
 
       - name: Verify lzc-bridge bundled
+        if: matrix.platform != 'macos'
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
         run: bash tool/ci/verify_lzc_bridge.sh
 
       - name: Upload
+        if: matrix.platform != 'macos'
         uses: actions/upload-artifact@v4
         with:
           name: artifact-${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) }}
           path: ./dist
+          overwrite: true
+
+      - name: Fetch lzc-bridge binary (macOS arm64)
+        if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LZC_BRIDGE_TOKEN }}
+          LZC_BRIDGE_REPO: ${{ env.LZC_BRIDGE_REPO }}
+          PLATFORM: macos
+          ARCH: arm64
+          RELEASE_TAG: ${{ env.LZC_BRIDGE_RELEASE_TAG }}
+        run: bash tool/ci/fetch_lzc_bridge.sh
+
+      - name: Setup (macOS arm64)
+        if: matrix.platform == 'macos'
+        run: dart tool/package.dart macos --arch arm64 --out dist-arm64 ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
+
+      - name: Verify lzc-bridge bundled (macOS arm64)
+        if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          PLATFORM: macos
+          ARCH: arm64
+          DIST_DIR: dist-arm64
+        run: bash tool/ci/verify_lzc_bridge.sh
+
+      - name: Upload (macOS arm64)
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-macos-arm64
+          path: ./dist-arm64
+          overwrite: true
+
+      # See .agents/flutter-upgrade.md before bumping FLUTTER_VERSION.
+      - name: Prepare macOS amd64 build
+        if: matrix.platform == 'macos'
+        run: |
+          rm -rf build/macos .dart_tool/hooks_runner
+          plutil -replace FLTEnableImpeller -bool NO macos/Runner/Info.plist
+
+      - name: Fetch lzc-bridge binary (macOS amd64)
+        if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.LZC_BRIDGE_TOKEN }}
+          LZC_BRIDGE_REPO: ${{ env.LZC_BRIDGE_REPO }}
+          PLATFORM: macos
+          ARCH: amd64
+          RELEASE_TAG: ${{ env.LZC_BRIDGE_RELEASE_TAG }}
+        run: bash tool/ci/fetch_lzc_bridge.sh
+
+      - name: Setup (macOS amd64)
+        if: matrix.platform == 'macos'
+        run: dart tool/package.dart macos --arch amd64 --out dist-amd64 ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} -v
+
+      - name: Verify lzc-bridge bundled (macOS amd64)
+        if: matrix.platform == 'macos'
+        shell: bash
+        env:
+          PLATFORM: macos
+          ARCH: amd64
+          DIST_DIR: dist-amd64
+        run: bash tool/ci/verify_lzc_bridge.sh
+
+      - name: Upload (macOS amd64)
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-macos-amd64
+          path: ./dist-amd64
           overwrite: true
 
   upload:
